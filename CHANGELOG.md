@@ -4,6 +4,8 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+
+## [2.0.14] - 2026-11-27
 - Fixed an OpenRouter request error that stopped HeyGen from making clips in music videos and looping videos.
 
 ## [2.0.13] - 2026-11-14
