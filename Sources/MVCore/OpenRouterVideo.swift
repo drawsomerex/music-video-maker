@@ -44,8 +44,9 @@ public enum OpenRouterVideo {
             if let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let e = j["error"] as? [String: Any], let m = e["message"] as? String { return m }
             return String(data: d, encoding: .utf8)?.prefix(200).description ?? "unknown error"
         }
+        // HeyGen controls its own audio. OpenRouter rejects requests that set generate_audio for this model.
         var body: [String: Any] = [
-            "model": model, "prompt": prompt, "duration": seconds, "resolution": res, "aspect_ratio": "16:9", "generate_audio": true,   // HeyGen always renders sound; the song replaces it
+            "model": model, "prompt": prompt, "duration": seconds, "resolution": res, "aspect_ratio": "16:9",
             "frame_images": [["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + firstFrameJPEG.base64EncodedString()], "frame_type": "first_frame"]]]
         if let seed { body["seed"] = seed }
         if exactPrompt { body["provider"] = ["options": ["heygen": ["parameters": ["prompt_enhancement": "disabled"]]]] }
