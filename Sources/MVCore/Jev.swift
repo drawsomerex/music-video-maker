@@ -23,7 +23,7 @@ public enum Jev {
     /// The newest release first, then a named one in case the alias is not known.
     public static let models = ["~typesafe/jev-latest", "typesafe/jev-1.13"]
     /// Where requests go (replaced in tests).
-    nonisolated(unsafe) public static var send: (URLRequest) async throws -> (Data, URLResponse) = { try await OpenRouterRetry.data(for: $0, retrying: [429, 500, 502, 503, 504], retries: 1, firstWait: 1) }
+    nonisolated(unsafe) public static var send: (URLRequest) async throws -> (Data, URLResponse) = { try await OpenRouterRetry.data(for: $0, retrying: [429, 500, 502, 503, 504], retries: 1, firstWait: 1, idempotent: true, networkRetries: 1, networkWait: 1) }
 
     /// Asks the questions about `state`. Returns nil when it could not (no key, offline, busy, unexpected answer): callers then do what they did before.
     public static func decide(state: [String: String], _ questions: [JevQuestion], apiKey: String, timeout: TimeInterval = 12) async -> [String: JevAnswer]? {

@@ -4,6 +4,7 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+- Planning (the director, picture ideas and the other quick text steps) now waits out a short loss of the internet connection (Wi-Fi dropping for a moment) and tries again for about a minute, instead of stopping with "the internet connection seems to have dropped". Paid orders (pictures and clips) are never sent twice.
 
 ## [2.0.14] - 2026-11-27
 - Fixed an OpenRouter request error that stopped HeyGen from making clips in music videos and looping videos.
