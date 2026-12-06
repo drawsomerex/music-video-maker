@@ -1,21 +1,24 @@
-# Bug-report relay (one-time setup, about 10 minutes, free)
+# Bug-report relay (an n8n workflow, about 10 minutes, free)
 
-The app's **Help ▸ Report a Problem…** sends a report to this tiny Cloudflare Worker, which files it as an **Issue** in the GitHub repo.
-People who report do **not** need a GitHub account. The GitHub token lives only inside Cloudflare — never in the app or this repo.
+**Help ▸ Report a Problem…** sends the person's text to a public web address on *your* n8n. The workflow checks it and emails it to you, in plain text,
+through *your* SMTP server. The person needs no account. **No password or key is ever in the app or in this repo**: the app only knows the web address,
+which can only be used to *send* a report, never to read one.
+
+What the workflow does with each report (`relay/n8n-report-workflow.json`):
+1. Accepts only a JSON post. A report must have at least 5 characters; text is cut to 8000 characters; control characters are removed.
+2. Throws away bot posts (the hidden field is filled in) with a normal "thanks" and sends nothing.
+3. Limits: 100 reports a day in all, and 10 a day from one sender (if your reverse proxy passes `X-Forwarded-For` on; otherwise only the daily limit applies).
+4. Sends a **plain-text** email (nothing is ever interpreted as HTML), the subject on one line, to the address **you set in the node**. The recipient can never come from the request.
+5. Every execution is kept in n8n's **Executions** list, so a report is not lost even if your SMTP server is down at that moment.
 
 ## Set it up
-1. Make a free account at <https://dash.cloudflare.com> and open **Workers & Pages ▸ Create ▸ Worker**. Name it e.g. `mvm-reports`. Deploy, then **Edit code** and paste in `relay/worker.js`. Deploy again.
-2. On GitHub: **Settings ▸ Developer settings ▸ Personal access tokens ▸ Fine-grained tokens ▸ Generate**. Repository access: *Only select repositories → music-video-maker*. Permissions: **Issues: Read and write** (nothing else). Copy the token.
-3. In the Worker: **Settings ▸ Variables and Secrets**: add secret `GITHUB_TOKEN` = the token, and variable `REPO` = `drawsomerex/music-video-maker`.
-4. **Required before public deployment:** **Workers ▸ KV ▸ Create namespace** `limits`, then in the Worker's **Settings ▸ Bindings** add a KV binding named `LIMITS`.
-5. Copy the Worker's address (like `https://mvm-reports.<you>.workers.dev`) and put it in `scripts/release.conf` as `REPORT_URL=…` (it is not a secret). Release a new version.
-6. On GitHub, create the label `user-report` (and optionally `in-progress`).
+1. In n8n: **Workflows ▸ Import from file** ▸ `relay/n8n-report-workflow.json`.
+2. Open **Report arrives**: change the **Path** to a long random text (for example 30 random letters and digits). Keep the method POST.
+3. Open **Email the author**: choose (or create) your **SMTP account** credential (your SMTP server, port and login: they live only inside n8n), and set **From Email** and **To Email**.
+4. Make sure your n8n is reachable from the internet over **HTTPS** (its `WEBHOOK_URL` must be your public address). Ask your reverse proxy for a small body limit (for example 32 KB) and a rate limit if you can.
+5. Press **Active** (top right). Copy the **Production URL** from the Report arrives node (it contains `/webhook/`, not `/webhook-test/`).
+6. Put that URL in `scripts/release.local` (a private file that is not in git), as one line: `REPORT_URL=https://…`. Then release as usual: the app is built with the address inside.
+7. Try it: `MV_REPORT_URL='https://…' MV_REPORT_TEST=1 "Music Video Maker.app/Contents/MacOS/MusicVideoApp"` sends one test report and prints what happened.
 
-## Using it
-- New reports appear at <https://github.com/drawsomerex/music-video-maker/issues> (and in the free GitHub phone app).
-- Write a comment (it is shown to the person who reported), then **Close** the issue = **completed**. Add the label `in-progress` to show "Being worked on".
-- The app checks the status of the reports its user sent (public GitHub data, no login) and shows *Received / Being worked on / Done* and your comment.
-
-Reports contain only what the person typed plus the app version, macOS version and the type of Mac — never their lyrics, files, or keys.
-
-Requests are limited to 16 KiB before JSON parsing. Report text is quoted and mentions are neutralized. The KV quota is best-effort because KV is eventually consistent; configure Cloudflare rate limiting if a strict quota is needed. An unconfigured relay refuses reports.
+## If a stranger finds the address
+All they can do is send reports: at most 100 a day, to the address you set. To stop it, change the Path (step 2), update `scripts/release.local`, and release again; the old address then stops working.

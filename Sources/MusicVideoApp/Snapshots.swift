@@ -237,12 +237,7 @@ enum Snapshots {
             shot("19-help-ask-a-question", sz(720, 620), HelpCenterView(tab: 0))
             shot("20-help-read-the-guide", sz(820, 620), HelpCenterView(tab: 1))
             shot("21-quick-start-guide", sz(600, 560), QuickGuideView())
-            shot("22-report-a-problem", sz(640, 520), ReportSheet(center: model.reportCenter, tab: 0))
-            model.reportCenter.reports = [
-                SentReport(number: 12, title: "The Make button did nothing", date: Date().addingTimeInterval(-86400 * 3), state: "closed", inProgress: false, reply: "Fixed in version 1.5.4 — thank you!", notified: true),
-                SentReport(number: 15, title: "Preview is a square instead of widescreen", date: Date().addingTimeInterval(-3600 * 5), state: "open", inProgress: true, reply: "", notified: false),
-                SentReport(number: 16, title: "Words are slightly late in the second verse", date: Date().addingTimeInterval(-600), state: "open", inProgress: false, reply: "", notified: false)]
-            shot("23-report-a-problem-my-reports", sz(640, 520), ReportSheet(center: model.reportCenter, tab: 1))
+            shot("22-report-a-problem", sz(640, 520), ReportSheet(center: model.reportCenter))
             shot("24-settings", sz(660, 620), SettingsView())
             shot("25-update-available-banner", sz(1120, 70), UpdateStrip())
             shot("26-update-available-window", sz(520, 420), UpdateSheet())

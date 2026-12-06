@@ -1,0 +1,284 @@
+{
+  "name": "Music Video Maker: report a problem",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mvm-report-CHANGE-THIS-TO-LONG-RANDOM-TEXT",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "id": "webhook",
+      "name": "Report arrives",
+      "webhookId": "6b0f6a52-3a8e-4f0e-9a52-0c1d7e4b2a10"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Music Video Maker report relay: checks one report and builds the plain-text email. Runs once, for the one report that arrived.\nconst DAILY_CAP = 100;        // reports accepted per day in all\nconst PER_IP_CAP = 10;        // reports per day from one address (only when your proxy passes the sender's address on)\nconst MAX_KEYS = 5000;        // the table of addresses never grows past this\n\nconst item = $input.first().json;\nconst b = item.body && typeof item.body === 'object' && !Array.isArray(item.body) ? item.body : {};\n// text only: control characters (and line/paragraph separators) out, lengths capped; anything that is not a string is treated as empty\nconst CONTROL = new RegExp('[\\\\u0000-\\\\u0008\\\\u000B\\\\u000C\\\\u000E-\\\\u001F\\\\u007F\\\\u2028\\\\u2029]', 'g');\nconst clean = (v, max) => (typeof v === 'string' ? v : '').replace(CONTROL, '').slice(0, max);\nconst line = (v, max) => clean(v, max).replace(/[\\r\\n\\t]+/g, ' ').trim();\nconst refuse = (error, status) => [{ json: { ok: false, status, error } }];\n\nif (typeof b.hp === 'string' && b.hp !== '') return [{ json: { ok: true, send: false } }];   // the hidden field was filled in: a bot. Say thanks, send nothing\nconst text = clean(b.text, 8000).trim();\nif (text.length < 5) return refuse('Too short.', 400);\n\nconst sd = $getWorkflowStaticData('global');\nconst day = new Date().toISOString().slice(0, 10);\nif (sd.day !== day || typeof sd.ips !== 'object' || sd.ips === null) { sd.day = day; sd.total = 0; sd.ips = {}; }\nconst fwd = (item.headers && (item.headers['x-forwarded-for'] || item.headers['x-real-ip'])) || '';\nconst ip = String(fwd).split(',')[0].trim().slice(0, 64) || 'unknown';\nif (sd.total >= DAILY_CAP) return refuse('Busy.', 429);\nif (ip !== 'unknown') {\n  if (Object.keys(sd.ips).length >= MAX_KEYS && !(ip in sd.ips)) return refuse('Busy.', 429);\n  if ((sd.ips[ip] || 0) >= PER_IP_CAP) return refuse('Busy.', 429);\n  sd.ips[ip] = (sd.ips[ip] || 0) + 1;\n}\nsd.total += 1;\n\nconst subject = 'Music Video Maker report: ' + line(text.split('\\n')[0], 70);\nconst details = [\n  ['App version', line(b.version, 30)], ['macOS', line(b.macos, 30)], ['Mac', line(b.mac, 60)], ['Screen', line(b.screen, 80)],\n].filter(([, v]) => v).map(([k, v]) => k + ': ' + v).join('\\n');\nreturn [{ json: { ok: true, send: true, subject, text: text + (details ? '\\n\\n---\\n' + details : '') + '\\n' } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        200
+      ],
+      "id": "check",
+      "name": "Check the report"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        200
+      ],
+      "id": "valid",
+      "name": "Accepted?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "send",
+              "leftValue": "={{ $json.send }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        100
+      ],
+      "id": "send",
+      "name": "Real report?"
+    },
+    {
+      "parameters": {
+        "fromEmail": "reports@YOUR-DOMAIN.example",
+        "toEmail": "YOUR-ADDRESS@YOUR-DOMAIN.example",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        960,
+        0
+      ],
+      "id": "email",
+      "name": "Email the author",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "smtp": {
+          "id": "",
+          "name": "Choose your SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        0
+      ],
+      "id": "thanks",
+      "name": "Thanks"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        200
+      ],
+      "id": "thanks-(nothing-to-send)",
+      "name": "Thanks (nothing to send)"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": \"Could not send the email.\" } }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        160
+      ],
+      "id": "could-not-send",
+      "name": "Could not send"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": $json.error } }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        320
+      ],
+      "id": "refused",
+      "name": "Refused"
+    }
+  ],
+  "connections": {
+    "Report arrives": {
+      "main": [
+        [
+          {
+            "node": "Check the report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check the report": {
+      "main": [
+        [
+          {
+            "node": "Accepted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accepted?": {
+      "main": [
+        [
+          {
+            "node": "Real report?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Real report?": {
+      "main": [
+        [
+          {
+            "node": "Email the author",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Thanks (nothing to send)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email the author": {
+      "main": [
+        [
+          {
+            "node": "Thanks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Could not send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

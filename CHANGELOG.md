@@ -4,6 +4,7 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+- "Report a problem" now emails you instead of filing a GitHub issue. The app posts the report (plain text, the typed words plus the app version and Mac type) to a small workflow on your own n8n (relay/n8n-report-workflow.json, setup in relay/README.md), which checks it, limits it and emails it through your SMTP server to a fixed address. The app holds no password or key. The "My reports" tab and the GitHub status check are gone (email has no public status). If the internet is off, the window now says so.
 - Planning (the director, picture ideas and the other quick text steps) now waits out a short loss of the internet connection (Wi-Fi dropping for a moment) and tries again for about a minute, instead of stopping with "the internet connection seems to have dropped". Paid orders (pictures and clips) are never sent twice.
 
 ## [2.0.14] - 2026-11-27

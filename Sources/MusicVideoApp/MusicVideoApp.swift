@@ -13,12 +13,11 @@ struct MusicVideoApp: App {
         #if NATIVE_MLX
         NativeEngine.register()
         #endif
-        if Updater.env["MV_REPORT_TEST"] != nil {          // developer test: send one report, check its status, print what happened
+        if Updater.env["MV_REPORT_TEST"] != nil {          // developer test: send one report, print what happened
             Task { @MainActor in
                 let c = ReportCenter()
                 let ok = await c.send(text: "Test report: the Make button did nothing.\nSecond line", screen: "Test screen", includeTechnical: true)
-                let done = await c.refresh()
-                FileHandle.standardError.write(Data("report sent=\(ok) error=\(c.error ?? "-") saved=\(c.reports.map { "\($0.number):\($0.state)" }) done=\(done.count)\n".utf8))
+                FileHandle.standardError.write(Data("report sent=\(ok) error=\(c.error ?? "-")\n".utf8))
                 NSApplication.shared.terminate(nil)
             }
         }
@@ -62,8 +61,6 @@ struct MusicVideoApp: App {
                         if let r = updater.available { FileHandle.standardError.write(Data("update found: \(r.version)\n".utf8)); await updater.install(r) }
                         else { FileHandle.standardError.write(Data("no update: \(updater.message ?? "")\n".utf8)) }
                     } else if updater.dueForAutoCheck { await updater.check(silent: true) }
-                    let fixed = await model.reportCenter.refresh()
-                    if let f = fixed.first { model.notice = "Good news: the problem you reported (“\(f.title)”) is fixed." + (f.reply.isEmpty ? "" : "\n\n\(f.reply)") + "\n\nSee Help ▸ Report a Problem ▸ My reports." }
                 }
                 .onAppear { updater.beforeInstall = {
                     guard !model.hasActiveWork else { throw MVError("Finish or cancel the current task before changing app versions.") }
