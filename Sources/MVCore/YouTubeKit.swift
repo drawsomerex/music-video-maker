@@ -28,88 +28,16 @@ public enum YouTubeKit {
     public static let thumbW = 1280, thumbH = 720
 
     // MARK: thumbnail
-    /// Draws the thumbnail: the picture filling the frame, a soft shade on the side the title goes, the title large (up to three lines),
-    /// a small badge above it (e.g. "8 HOURS") and a short line below (e.g. "Study · Focus · Sleep"). The bottom right stays clear (YouTube puts the length there).
-    public static func thumbnail(picture: URL, title: String?, badge: String?, line: String?, output: URL, logo: URL? = Config.load().logoURL) throws {
-        guard let img = loadImage(picture, maxPixel: 2400) else { throw MVError("The picture for the thumbnail could not be read.") }
-        let W = thumbW, H = thumbH, Wd = Double(W), Hd = Double(H)
-        let ctx = makeContext(W, H)
-        ctx.interpolationQuality = .high
-        let iw = Double(img.width), ih = Double(img.height), s = max(Wd / iw, Hd / ih)
-        ctx.draw(img, in: CGRect(x: (Wd - iw * s) / 2, y: (Hd - ih * s) / 2, width: iw * s, height: ih * s))
-
-        // the title goes on the side with less going on (away from the people and main objects)
-        let subjects = ImageScorer.subjects(image: img)
-        let weight = subjects.isEmpty ? 0.5 : subjects.map { Double($0.x) }.reduce(0, +) / Double(subjects.count)
-        let left = weight >= 0.5
-        let anyText = [title, badge, line].contains { !($0 ?? "").isEmpty }
-        let shade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [CGColor(gray: 0, alpha: 0.72), CGColor(gray: 0, alpha: 0.35), CGColor(gray: 0, alpha: 0)] as CFArray, locations: [0, 0.45, 1])!
-        if anyText { ctx.drawLinearGradient(shade, start: CGPoint(x: left ? 0 : Wd, y: 0), end: CGPoint(x: left ? Wd * 0.68 : Wd * 0.32, y: 0), options: []) }
-        let vignette = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 0.35)] as CFArray, locations: [0.55, 1])!
-        ctx.drawRadialGradient(vignette, startCenter: CGPoint(x: Wd / 2, y: Hd / 2), startRadius: 0, endCenter: CGPoint(x: Wd / 2, y: Hd / 2), endRadius: Wd * 0.7, options: [.drawsAfterEndLocation])
-
-        let margin = Wd * 0.06, maxW = Wd * 0.50
-        let para = NSMutableParagraphStyle(); para.alignment = left ? .left : .right; para.lineSpacing = 0; para.lineHeightMultiple = 0.92
-        // the largest title that fits in three lines
-        var titleImg: CGImage? = nil
-        if let title, !title.isEmpty {
-            var size = Hd * 0.16, img: CGImage
-            repeat {
-                let a = NSAttributedString(string: title, attributes: [.font: roundedFont(size: size, weight: .heavy), .foregroundColor: NSColor.white, .paragraphStyle: para, .kern: size * -0.01])
-                img = renderTextImage(a, maxWidth: maxW, pad: Hd * 0.02, shadow: true, shadowBlur: Hd * 0.02)
-                size *= 0.92
-            } while Double(img.height) > Hd * 0.52 && size > Hd * 0.06
-            titleImg = img
-        }
-        var badgeImg: CGImage? = nil, lineImg: CGImage? = nil
-        if let b = badge, !b.isEmpty {
-            let a = NSAttributedString(string: b.uppercased(), attributes: [.font: roundedFont(size: Hd * 0.055, weight: .black), .foregroundColor: NSColor(white: 0.08, alpha: 1), .kern: Hd * 0.004])
-            badgeImg = renderTextImage(a, maxWidth: maxW, pad: Hd * 0.012, shadow: false, shadowBlur: 0)
-        }
-        if let l = line, !l.isEmpty {
-            let a = NSAttributedString(string: l, attributes: [.font: roundedFont(size: Hd * 0.05, weight: .semibold), .foregroundColor: NSColor(white: 1, alpha: 0.92), .paragraphStyle: para])
-            lineImg = renderTextImage(a, maxWidth: maxW, pad: Hd * 0.012, shadow: true, shadowBlur: Hd * 0.012)
-        }
-        // stack them, centred vertically a little above the middle
-        let gap = Hd * 0.018
-        let total = (titleImg.map { Double($0.height) } ?? 0) + (badgeImg.map { Double($0.height) + gap * 1.6 } ?? 0) + (lineImg.map { Double($0.height) + gap } ?? 0)
-        var y = (Hd + total) / 2 + Hd * 0.03                        // top of the block (Core Graphics measures from the bottom)
-        func place(_ im: CGImage, inset: Double = 0) {
-            let w = Double(im.width), h = Double(im.height)
-            let x = left ? margin - inset : Wd - margin - w + inset
-            ctx.draw(im, in: CGRect(x: x, y: y - h, width: w, height: h)); y -= h
-        }
-        if let b = badgeImg {
-            let w = Double(b.width), h = Double(b.height), x = left ? margin + Hd * 0.01 : Wd - margin - w - Hd * 0.01
-            ctx.setFillColor(CGColor(red: 1, green: 0.84, blue: 0.2, alpha: 1))
-            ctx.addPath(CGPath(roundedRect: CGRect(x: x, y: y - h, width: w, height: h), cornerWidth: h * 0.25, cornerHeight: h * 0.25, transform: nil)); ctx.fillPath()
-            ctx.draw(b, in: CGRect(x: x, y: y - h, width: w, height: h)); y -= h + gap * 1.6
-        }
-        if let t = titleImg { place(t, inset: Hd * 0.02) }
-        if let l = lineImg { y -= gap; place(l, inset: Hd * 0.012) }
-        // your logo, small and quiet in the top corner away from the title (the bottom right is where YouTube shows the length)
-        if let lf = logo, let mark = loadImage(lf, maxPixel: 600) {
-            let lw = Double(mark.width), lh = Double(mark.height)
-            let k = min(Hd * 0.10 / lh, Wd * 0.18 / lw)
-            let w = lw * k, h = lh * k, pad = Hd * 0.045
-            let r = CGRect(x: left ? Wd - pad - w : pad, y: Hd - pad - h, width: w, height: h)
-            ctx.saveGState()
-            ctx.setShadow(offset: .zero, blur: Hd * 0.012, color: CGColor(gray: 0, alpha: 0.45))
-            ctx.setAlpha(0.9)
-            ctx.draw(mark, in: r)
-            ctx.restoreGState()
-        }
-
-        guard let out = ctx.makeImage() else { throw MVError("The thumbnail could not be drawn.") }
-        // YouTube takes up to 2 MB
-        var q = 0.92
-        while true {
-            let data = NSMutableData()
-            guard let dest = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { throw MVError("The thumbnail could not be saved.") }
-            CGImageDestinationAddImage(dest, out, [kCGImageDestinationLossyCompressionQuality: q] as CFDictionary); CGImageDestinationFinalize(dest)
-            if data.length < 1_900_000 || q < 0.5 { try (data as Data).write(to: output); return }
-            q -= 0.08
-        }
+    /// Draws the thumbnail and saves it as a JPEG. With no `design` it is the app's own look: the picture filling the frame, a soft shade on the side the
+    /// title goes, the title large (up to three lines), a small badge above it and a short line below. The bottom right stays clear (YouTube puts the length there).
+    /// With a design (the thumbnail editor's) everything can be moved and restyled. The drawing is `ThumbnailRenderer`, the same one the live preview uses.
+    /// `assetsDir` is the project's folder, where a design's own picture and laid-on pictures live.
+    public static func thumbnail(picture: URL, title: String?, badge: String?, line: String?, output: URL, logo: URL? = Config.load().logoURL, design: ThumbnailDesign? = nil, assetsDir: URL? = nil) throws {
+        let url = ThumbnailRenderer.pictureURL(design, fallback: picture, dir: assetsDir)
+        guard let img = ThumbnailRenderer.loadSource(url) ?? ThumbnailRenderer.loadSource(picture) else { throw MVError("The picture for the thumbnail could not be read.") }
+        let out = ThumbnailRenderer.render(source: img, design: design, words: ThumbnailWords(title: title, badge: badge, line: line), logo: logo.flatMap { ThumbnailRenderer.loadLogo($0) },
+                                           assets: ThumbnailRenderer.loadAssets(design, dir: assetsDir))
+        do { try ThumbnailRenderer.writeJPEG(out.image, to: output) } catch { throw MVError("The thumbnail could not be saved.") }
     }
 
     // MARK: description
@@ -357,10 +285,10 @@ public enum YouTubeKit {
 
     /// Writes "<video name> – thumbnail.jpg" and "<video name> – YouTube.txt" next to the video. Returns both files.
     @discardableResult
-    public static func writeFiles(beside video: URL, picture: URL, thumbTitle: String?, badge: String?, line: String?, listing: Listing) throws -> (thumbnail: URL, description: URL) {
+    public static func writeFiles(beside video: URL, picture: URL, thumbTitle: String?, badge: String?, line: String?, listing: Listing, design: ThumbnailDesign? = nil, assetsDir: URL? = nil) throws -> (thumbnail: URL, description: URL) {
         let base = video.deletingPathExtension().lastPathComponent, dir = video.deletingLastPathComponent()
         let thumb = dir.appendingPathComponent("\(base) – thumbnail.jpg"), desc = dir.appendingPathComponent("\(base) – YouTube.txt")
-        try thumbnail(picture: picture, title: thumbTitle, badge: badge, line: line, output: thumb)
+        try thumbnail(picture: picture, title: thumbTitle, badge: badge, line: line, output: thumb, design: design, assetsDir: assetsDir)
         try listing.text.write(to: desc, atomically: true, encoding: .utf8)
         return (thumb, desc)
     }

@@ -152,6 +152,7 @@ public struct LoopProject: Codable, Equatable {
     public var thumbnail: String?, listing: String?     // the YouTube thumbnail and description beside it (full paths)
     public var trims: [String: ClipTrim] = [:]  // for each clip, the part that loops
     public var thumbText = ThumbnailText()       // what is written on the YouTube thumbnail
+    public var thumbDesign: ThumbnailDesign? = nil   // how the YouTube thumbnail looks (nil = the app's own design)
     public var clipWarning: String?             // what the check found in the clip in use (a mirror flip or a cut), if anything
     public var loopScores: [String: Double] = [:]   // for each clip, how closely the loop's end matches its start (1 = as close as two neighbouring frames)
     public var loopDrift: [String: Double] = [:]    // for each clip, the share of the picture that drifts one way and so gets the slow dissolve (0…1)
@@ -159,7 +160,7 @@ public struct LoopProject: Codable, Equatable {
     public init() {}
     public var shownTitle: String { screenTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? title : screenTitle }
 
-    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, stillClouds }
+    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, stillClouds }
     public init(from d: Decoder) throws {                          // every field has a default, so older loop projects always open
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -219,6 +220,7 @@ public struct LoopProject: Codable, Equatable {
         loopScores = try c.decodeIfPresent([String: Double].self, forKey: .loopScores) ?? [:]
         loopDrift = try c.decodeIfPresent([String: Double].self, forKey: .loopDrift) ?? [:]
         thumbText = try c.decodeIfPresent(ThumbnailText.self, forKey: .thumbText) ?? ThumbnailText()
+        thumbDesign = try c.decodeIfPresent(ThumbnailDesign.self, forKey: .thumbDesign)
         if try c.decodeIfPresent(Bool.self, forKey: .scenesV2) != true {      // once, for a project from before 2.0.5
             if wasBoth { sceneChange = tracks.count > 1 ? .songs : .time }
             if let shown = clip, !sceneClips.isEmpty, !sceneClips.contains(shown) { sceneClips.insert(shown, at: 0) }     // it always played, so it stays in the list
@@ -937,7 +939,7 @@ public enum LoopVideo {
         try? ensureAnalysis(&p, dir: dir)
         let listing = await YouTubeKit.loopListing(p, plan: plan(p), config: config)
         let t = thumbWords(p)
-        let f = try YouTubeKit.writeFiles(beside: video, picture: pic, thumbTitle: t.title, badge: t.badge, line: t.line, listing: listing)
+        let f = try YouTubeKit.writeFiles(beside: video, picture: pic, thumbTitle: t.title, badge: t.badge, line: t.line, listing: listing, design: p.thumbDesign, assetsDir: dir)
         p.thumbnail = f.thumbnail.path; p.listing = f.description.path
         try saveMediaResult(p, startedFrom: taskBase, dir: dir)
     }
@@ -954,7 +956,7 @@ public enum LoopVideo {
         guard let path = p.thumbnail else { return }
         let pic = p.picture.map { dir.appendingPathComponent($0) } ?? dir.appendingPathComponent("thumbnail-source.jpg")
         let t = thumbWords(p)
-        try YouTubeKit.thumbnail(picture: pic, title: t.title, badge: t.badge, line: t.line, output: URL(fileURLWithPath: path))
+        try YouTubeKit.thumbnail(picture: pic, title: t.title, badge: t.badge, line: t.line, output: URL(fileURLWithPath: path), design: p.thumbDesign, assetsDir: dir)
     }
 
     // MARK: making the long video

@@ -51,7 +51,7 @@ extension LoopVideo {
                     try? d.write(to: src)
                     let listing = await YouTubeKit.loopListing(q, plan: plan, config: config)
                     let t = thumbWords(q)
-                    _ = try? YouTubeKit.writeFiles(beside: out, picture: src, thumbTitle: t.title, badge: t.badge, line: t.line, listing: listing)
+                    _ = try? YouTubeKit.writeFiles(beside: out, picture: src, thumbTitle: t.title, badge: t.badge, line: t.line, listing: listing, design: q.thumbDesign?.withoutPicture, assetsDir: dir)
                     try? FileManager.default.removeItem(at: src)
                 }
             }
