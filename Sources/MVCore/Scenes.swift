@@ -65,10 +65,12 @@ final class PhotoScene {
     let vertical: Bool
     let energetic: Bool                 // true for punchy Shorts
     let camera: CameraPath?             // a move chosen by hand (nil = automatic)
+    let shot: CameraShot?               // opt-in: a camera director move (wins over the two choices above; nil = as before)
     let mode: Int                       // the automatic camera's direction: odd = the other way round (pull out instead of push in, right to left)
 
-    init(box: ImageBox?, a: Double, b: Double, seed: UInt64, focus: CGPoint, vertical: Bool = false, shotInterval: Double? = nil, shake: Bool = false, calm: Bool = false, video: VideoClipSource? = nil, beats: [Double] = [], preferredMode: Int? = nil, camera: CameraPath? = nil) {
+    init(box: ImageBox?, a: Double, b: Double, seed: UInt64, focus: CGPoint, vertical: Bool = false, shotInterval: Double? = nil, shake: Bool = false, calm: Bool = false, video: VideoClipSource? = nil, beats: [Double] = [], preferredMode: Int? = nil, camera: CameraPath? = nil, shot: CameraShot? = nil) {
         self.camera = camera
+        self.shot = shot
         self.box = box
         self.video = video
         self.a = a
@@ -154,6 +156,11 @@ final class PhotoScene {
         let bw = iw / ih > target ? ih * target : iw        // base cover rect
         let bh = bw / target
 
+        if let shot {                                              // the camera director's move (the same maths as the looping video), over the whole scene
+            let f = CameraRig(shot).frame(at: min(0.9999, u0))
+            CameraFlat.draw(ctx, image: img, frame: f, canvasW: Double(W), canvasH: Double(H), cover: true)
+            return
+        }
         var ncx = 0.5, ncy = 0.5, z = 1.0
         if camera == nil {
             (ncx, ncy, z) = autoState(t: t, kb0: kb0, iw: iw, ih: ih, bw: bw, bh: bh)

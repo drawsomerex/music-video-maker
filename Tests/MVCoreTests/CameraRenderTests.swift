@@ -133,3 +133,33 @@ final class CameraSeamTests: XCTestCase {
         XCTAssertTrue(fixed.ok, "\(fixed)")
     }
 }
+
+/// Song-video scenes can opt in to the same camera moves; without the opt-in nothing changes.
+final class CameraSongSceneTests: XCTestCase {
+    private func image() -> CGImage {
+        let ctx = CGContext(data: nil, width: 960, height: 540, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        for k in 0..<20 { ctx.setFillColor(CGColor(gray: k % 2 == 0 ? 0.1 : 0.9, alpha: 1)); ctx.fill(CGRect(x: k * 48, y: 0, width: 48, height: 540)) }
+        return ctx.makeImage()!
+    }
+    private func frame(_ s: PhotoScene, _ t: Double) -> [UInt8] {
+        let ctx = CGContext(data: nil, width: 320, height: 180, bitsPerComponent: 8, bytesPerRow: 320 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        s.draw(t: t, ctx: ctx, W: 320, H: 180)
+        return Array(UnsafeBufferPointer(start: ctx.data!.assumingMemoryBound(to: UInt8.self), count: 320 * 180 * 4))
+    }
+    func testWithoutTheOptInTheSceneDrawsAsBeforeAndWithItTheChosenMoveMoves() {
+        let box = ImageBox(image: image())
+        let plain = PhotoScene(box: box, a: 0, b: 10, seed: 1, focus: CGPoint(x: 0.5, y: 0.5))
+        let same = PhotoScene(box: box, a: 0, b: 10, seed: 1, focus: CGPoint(x: 0.5, y: 0.5), shot: nil)
+        XCTAssertEqual(frame(plain, 4), frame(same, 4), "no opt-in: identical")
+        let moved = PhotoScene(box: box, a: 0, b: 10, seed: 1, focus: CGPoint(x: 0.5, y: 0.5), shot: CameraShot.preset(.pushIn, amount: 1))
+        XCTAssertNotEqual(frame(moved, 0.2), frame(moved, 9.8), "the push in changes the view over the scene")
+        XCTAssertEqual(frame(moved, 4), frame(moved, 4), "and it is repeatable")
+    }
+    func testAnOlderPictureRecordOpensWithoutAMoveAndKeepsOneOnceChosen() throws {
+        var c = try JSONDecoder().decode(ImageCandidate.self, from: Data(#"{"id":"x:1","provider":"x","thumbURL":"","fullURL":"","pageURL":"","width":1,"height":1,"credit":"","query":"","rank":0}"#.utf8))
+        XCTAssertNil(c.cameraShot)
+        c.cameraShot = CameraShot.preset(.driftLeft)
+        let back = try JSONDecoder().decode(ImageCandidate.self, from: JSONEncoder().encode(c))
+        XCTAssertEqual(back.cameraShot, c.cameraShot)
+    }
+}

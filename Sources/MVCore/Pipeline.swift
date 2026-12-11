@@ -832,7 +832,7 @@ public enum Pipeline {
             guard x.candidates.indices.contains(x.selected) else { return }
             var n = x.candidates[x.selected]
             n.focalAX = c.focalAX; n.focalAY = c.focalAY; n.focalBX = c.focalBX; n.focalBY = c.focalBY; n.focalNames = c.focalNames
-            n.camStartX = c.camStartX; n.camStartY = c.camStartY; n.camEndX = c.camEndX; n.camEndY = c.camEndY; n.camZoom = c.camZoom
+            n.camStartX = c.camStartX; n.camStartY = c.camStartY; n.camEndX = c.camEndX; n.camEndY = c.camEndY; n.camZoom = c.camZoom; n.cameraShot = c.cameraShot
             n.enlarged = enlarged
             n.provider = "OpenRouter"; n.credit = "\(label) (\(OpenRouter.formatUSD(gen.costUSD)))"
             x.candidates[x.selected] = n

@@ -25,9 +25,9 @@ public final class CameraScene {
     public var hasDepth: Bool { depth != nil }
     init(color: MTLTexture, depth: MTLTexture?, canvasW: Double, canvasH: Double, fit: CGRect) { self.color = color; self.depth = depth; self.canvasW = canvasW; self.canvasH = canvasH; self.fit = fit }
     /// The rectangle the picture covers on a canvas, the same fit the still and older Ken Burns clips use.
-    public static func fitRect(imageW iw: Double, imageH ih: Double, canvasW W: Double, canvasH H: Double) -> CGRect {
+    public static func fitRect(imageW iw: Double, imageH ih: Double, canvasW W: Double, canvasH H: Double, cover: Bool = false) -> CGRect {
         let target = W / H
-        let fit = abs(iw / ih / target - 1) > PictureFit.tolerance ? min(W / iw, H / ih) : max(W / iw, H / ih)
+        let fit = !cover && abs(iw / ih / target - 1) > PictureFit.tolerance ? min(W / iw, H / ih) : max(W / iw, H / ih)
         let w = iw * fit, h = ih * fit
         return CGRect(x: (W - w) / 2, y: (H - h) / 2, width: w, height: h)
     }
@@ -226,8 +226,8 @@ public final class CameraRenderer {
 
 /// The flat move drawn with Core Graphics: the same camera maths without the 3D, for a Mac that cannot use Metal.
 public enum CameraFlat {
-    public static func draw(_ ctx: CGContext, image img: CGImage, frame: CameraFrame, canvasW W: Double, canvasH H: Double, alpha: Double = 1) {
-        let fit = CameraScene.fitRect(imageW: Double(img.width), imageH: Double(img.height), canvasW: W, canvasH: H)
+    public static func draw(_ ctx: CGContext, image img: CGImage, frame: CameraFrame, canvasW W: Double, canvasH H: Double, alpha: Double = 1, cover: Bool = false) {
+        let fit = CameraScene.fitRect(imageW: Double(img.width), imageH: Double(img.height), canvasW: W, canvasH: H, cover: cover)
         let v = frame.view(w: W, h: H)
         ctx.saveGState()
         ctx.setAlpha(alpha)

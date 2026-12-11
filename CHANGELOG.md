@@ -7,6 +7,7 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 - Looping videos: the Ken Burns editor is now a camera director (both designs). Move tiles play live on your own picture (slow push in, pull back, drift, rise, look around, float, vertigo zoom), three plain sliders (How far, How slow, How smooth), a live preview with play/pause and a bar to jump to any moment, and a small animated "?" that explains each control. "Make my own" has stops, tilt, rest and ease.
 - Looping videos: "How should it repeat?" (Back and forth, One way then a soft blend, Endless drift), "Check the join" with a one-click "Fix it", and "Play the join".
 - Looping videos: "Make it 3D": near things move more than far things. Quick 3D needs no download; "Get Better 3D" (about 50 MB, one time, with a progress bar and Try again) adds Depth Anything V2 Small.
+- Music videos: under each picture a "Camera moves" menu offers the same ready-made moves (slow push in, pull back, drift, rise, sink). It is opt-in: pictures that do not use it render exactly as before.
 - Fixed: dragging a Ken Burns dot to the edge did nothing at some zoom levels; the camera now reaches the edge of the picture at any zoom. Older numbered-dot projects still open and look the same.
 
 ## [2.0.15] - 2026-12-06

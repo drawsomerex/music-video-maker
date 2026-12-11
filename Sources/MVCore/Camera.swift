@@ -5,7 +5,7 @@ import Foundation
 import CoreGraphics
 
 /// How the move repeats. The long video plays the clip over and over, so the join between the end and the start has to be hidden.
-public enum CameraRepeat: String, Codable, CaseIterable {
+public enum CameraRepeat: String, Codable, CaseIterable, Hashable {
     case roundTrip = "roundTrip"          // goes there and comes back to where it began (slowing at each stop)
     case oneWayBlend = "oneWayBlend"      // one steady move, then the picture softly dissolves back to the start
     case endless = "endless"              // a smooth loop that never stops or resets (a gentle circle)
@@ -27,7 +27,7 @@ public enum CameraEase: String, Codable, CaseIterable {
 }
 
 /// One stop of the camera.
-public struct CameraKey: Codable, Equatable {
+public struct CameraKey: Codable, Hashable {
     public var t = 0.0                    // when, as a share of the shot (0…1)
     public var x = 0.5, y = 0.5           // where the view sits: 0 = against the left / top edge of the picture, 1 = against the right / bottom edge, 0.5 = the middle
     public var zoom = 1.0                 // how close (1 = the whole picture, up to 3×)
@@ -61,7 +61,7 @@ public struct CameraKey: Codable, Equatable {
 }
 
 /// How the picture is pulled apart in depth (3D). `strength` 0 = flat.
-public struct CameraDepth: Codable, Equatable {
+public struct CameraDepth: Codable, Hashable {
     public var strength = 0.0             // 0 (flat) … 1 (a lot)
     public var focus = 0.5                // the depth that stays put while nearer things move more and farther things less (0 far … 1 near)
     public var source = "none"            // "none" | "light" (built-in guess) | "model" (the 3D model) | "embedded" (the photo's own depth)
@@ -110,7 +110,7 @@ public enum CameraPreset: String, CaseIterable, Codable {
 }
 
 /// One camera move on one picture.
-public struct CameraShot: Codable, Equatable {
+public struct CameraShot: Codable, Hashable {
     public var version = 1
     public var preset: String? = nil          // the named move this started as (nil = made by hand)
     public var keys: [CameraKey]
