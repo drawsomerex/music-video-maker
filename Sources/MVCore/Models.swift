@@ -234,6 +234,7 @@ public struct Plan: Codable {
     public var lastImageCostUSD: Double? = nil       // most recent actual per-image cost returned by OpenRouter
     public var totalVideoCostUSD: Double = 0         // what the video clips have cost so far
     public var pictureQuality: PictureQuality = .high   // how the pictures are drawn
+    public var sharpenClips = true                     // "Sharpen video clips": clips are enlarged picture by picture when the video is made
     public var brightness: Brightness = .bright        // bright unless you approve otherwise
     public var cast = ""                               // the recurring people, animals, props and places with the traits that never change (every picture restates them)
     public var castSheet: String? = nil                // a picture of that cast, made once; every picture is drawn to match it
@@ -267,7 +268,7 @@ public struct Plan: Codable {
 
     enum CodingKeys: String, CodingKey {
         case title, subject, audioPath, audioFile, songDuration, lines, intro, sections, description, style, introDuration, audioOffset, alignmentCoverage, projectID, shorts, timing, captionY
-        case totalGenerationCostUSD, imagesGeneratedCount, lastImageCostUSD, captionShift, captionCheck, partStarts, setting, partsFromVerses, pictureBoundaries, sourceLyrics, styleGuideSection, subjectPicture, subjectKind, source, nextFocus, weather, timeOfDay, shot, sourceNote, sourceNoteFocus, treatment, cast, castSheet, pictureQuality, brightness, totalVideoCostUSD, songNotes, thumbText
+        case totalGenerationCostUSD, imagesGeneratedCount, lastImageCostUSD, captionShift, captionCheck, partStarts, setting, partsFromVerses, pictureBoundaries, sourceLyrics, styleGuideSection, subjectPicture, subjectKind, source, nextFocus, weather, timeOfDay, shot, sourceNote, sourceNoteFocus, treatment, cast, castSheet, pictureQuality, sharpenClips, brightness, totalVideoCostUSD, songNotes, thumbText
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -301,6 +302,7 @@ public struct Plan: Codable {
         treatment = try c.decodeIfPresent(String.self, forKey: .treatment)
         cast = try c.decodeIfPresent(String.self, forKey: .cast) ?? ""; castSheet = try c.decodeIfPresent(String.self, forKey: .castSheet)
         pictureQuality = try c.decodeIfPresent(PictureQuality.self, forKey: .pictureQuality) ?? .high
+        sharpenClips = try c.decodeIfPresent(Bool.self, forKey: .sharpenClips) ?? true
         brightness = try c.decodeIfPresent(Brightness.self, forKey: .brightness) ?? .bright
         weather = try c.decodeIfPresent(LoopWeather.self, forKey: .weather) ?? .any; timeOfDay = try c.decodeIfPresent(LoopTimeOfDay.self, forKey: .timeOfDay) ?? .any
         shot = try c.decodeIfPresent(ShotType.self, forKey: .shot) ?? .any

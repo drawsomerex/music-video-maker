@@ -50,6 +50,7 @@ public final class FrameComposer: @unchecked Sendable {
         // Calm motion never zooms past ~1.45×, so it needs far fewer pixels (and megabytes) than punchy.
         let maxPx = settings.vertical ? Int(Double(settings.height) * (dyn && !style.calm ? 1.7 : 1.45) * 16.0 / 9.0) : Int(Double(settings.width) * 1.85)
         let all = hasIntro ? [plan.intro] + plan.sections : plan.sections
+        let sharpenFor: Int? = plan.sharpenClips ? ClipUpscale.targetLong(renderWidth: settings.width, renderHeight: settings.height) : nil
         // Pictures are decoded lazily (when their section starts) and released afterwards; see `releaseImages`.
         let boxes: [ImageBox?] = all.map { s in s.selectedCandidate?.fullFile.map { ImageBox(url: work.appendingPathComponent($0), maxPixel: maxPx) } }
         var sc: [PhotoScene] = []
@@ -68,13 +69,13 @@ public final class FrameComposer: @unchecked Sendable {
             var tailFocal: [CGPoint] = []
             if sec.useClips && !sec.clips.isEmpty {
                 if sec.repeatClips && sec.clips.count == 1, let c1 = sec.clips.first {
-                    repeatSource = VideoClipSource(url: work.appendingPathComponent(c1.file), maxPixel: maxPx, start: c1.trimStart, end: c1.trimEnd)
+                    repeatSource = VideoClipSource(url: work.appendingPathComponent(c1.file), maxPixel: maxPx, start: c1.trimStart, end: c1.trimEnd, sharpenFor: sharpenFor)
                 } else {
-                    segs = sec.clips.map { ClipSegment(source: VideoClipSource(url: work.appendingPathComponent($0.file), maxPixel: maxPx, start: $0.trimStart, end: $0.trimEnd), offset: $0.offset, seconds: $0.playSeconds) }
+                    segs = sec.clips.map { ClipSegment(source: VideoClipSource(url: work.appendingPathComponent($0.file), maxPixel: maxPx, start: $0.trimStart, end: $0.trimEnd, sharpenFor: sharpenFor), offset: $0.offset, seconds: $0.playSeconds) }
                     if let l = sec.clips.last, l.trimEnd == nil, let ax = l.focalAX, let ay = l.focalAY, let bx = l.focalBX, let by = l.focalBY { tailFocal = [CGPoint(x: ax, y: ay), CGPoint(x: bx, y: by)] }
                 }
             } else if let c, let vf = c.videoFile {
-                let src = VideoClipSource(url: work.appendingPathComponent(vf), maxPixel: maxPx, start: c.videoStart, end: c.videoEnd)
+                let src = VideoClipSource(url: work.appendingPathComponent(vf), maxPixel: maxPx, start: c.videoStart, end: c.videoEnd, sharpenFor: sharpenFor)
                 if c.videoRepeat { repeatSource = src } else { segs = [ClipSegment(source: src, offset: 0, seconds: src.playSeconds)] }
             }
             let hasTail = !segs.isEmpty

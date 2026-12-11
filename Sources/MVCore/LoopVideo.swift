@@ -130,6 +130,7 @@ public struct LoopProject: Codable, Equatable {
     public var sceneChanges: [String] = []
     public var sceneSlots: [String: [LoopSlot]] = [:]   // the New Design's scenes in playing order, for each way of changing scene (see LoopSlots.swift)
     public var pictureQuality: PictureQuality = .high   // how the pictures are drawn
+    public var sharpenClips = true                      // "Sharpen video clips": clips are enlarged picture by picture when the video is made
     public var brightness: Brightness = .bright        // bright unless you approve otherwise
     public var source: String?                  // the source image every "Next scene" starts from (stays the same however many pictures are drawn)
     public var weather: LoopWeather = .any      // a landscape's weather for the pictures drawn (any = what the scene says)
@@ -159,7 +160,7 @@ public struct LoopProject: Codable, Equatable {
     public init() {}
     public var shownTitle: String { screenTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? title : screenTitle }
 
-    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, stillClouds }
+    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, stillClouds }
     public init(from d: Decoder) throws {                          // every field has a default, so older loop projects always open
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -200,6 +201,7 @@ public struct LoopProject: Codable, Equatable {
         weather = try c.decodeIfPresent(LoopWeather.self, forKey: .weather) ?? .any
         source = try c.decodeIfPresent(String.self, forKey: .source)
         pictureQuality = try c.decodeIfPresent(PictureQuality.self, forKey: .pictureQuality) ?? .high
+        sharpenClips = try c.decodeIfPresent(Bool.self, forKey: .sharpenClips) ?? true
         brightness = try c.decodeIfPresent(Brightness.self, forKey: .brightness) ?? .bright
         if source == nil, let s = subject { source = s }            // one reference picture now: an older subject photo becomes it
         subject = nil
@@ -1021,15 +1023,16 @@ public enum LoopVideo {
         let blend: LoopBlend?
         let W: Int, H: Int
         let intro: IntroLayer?
-        init(clip: URL, W: Int, H: Int, title: String?, trim: ClipTrim = ClipTrim()) {
+        init(clip: URL, W: Int, H: Int, title: String?, trim: ClipTrim = ClipTrim(), sharpen: Bool = true) {
             let length = CMTimeGetSeconds(AVURLAsset(url: clip).duration)
             let (s, P, f) = LoopVideo.loopTimes(trim, length: length.isFinite && length > 0 ? length : 15)
             let b = LoopVideo.loopBlend(clip, trim: trim)
             let before = b?.before ?? 0, after = b?.after ?? 0
             origin = max(0, s - before)
             let end = s + P + max(f, after) + 1.0 / 30
-            late = VideoClipSource(url: clip, maxPixel: min(4096, max(W, H)), start: origin, end: end)
-            early = VideoClipSource(url: clip, maxPixel: min(4096, max(W, H)), start: origin, end: end)
+            let target: Int? = sharpen ? ClipUpscale.targetLong(renderWidth: W, renderHeight: H) : nil
+            late = VideoClipSource(url: clip, maxPixel: min(4096, max(W, H)), start: origin, end: end, sharpenFor: target)
+            early = VideoClipSource(url: clip, maxPixel: min(4096, max(W, H)), start: origin, end: end, sharpenFor: target)
             if let d = b?.drift, d != SIMD3(repeating: 1) {
                 let g: (Double) -> SIMD3<Float> = { t in LoopVideo.colourGain(d, at: t, start: s, period: P) }
                 late.gain = g; early.gain = g
@@ -1115,8 +1118,8 @@ public enum LoopVideo {
 
     /// The loop on its own (one period, no title, no sound), for watching in the app: it repeats exactly like it will in the long video.
     /// Full size, so it can be watched full screen and zoomed into.
-    public static func makePreview(clip: URL, output: URL, trim: ClipTrim = ClipTrim(), width: Int = 1920, height: Int = 1080) async throws {
-        let painter = LoopPainter(clip: clip, W: width, H: height, title: nil, trim: trim)
+    public static func makePreview(clip: URL, output: URL, trim: ClipTrim = ClipTrim(), width: Int = 1920, height: Int = 1080, sharpen: Bool = true) async throws {
+        let painter = LoopPainter(clip: clip, W: width, H: height, title: nil, trim: trim, sharpen: sharpen)
         let frames = Int((painter.period * Double(fps)).rounded())
         let enc = try PieceEncoder(W: width, H: height, bitrate: width >= 1920 ? 10_000_000 : 2_500_000)
         for f in 0..<frames {

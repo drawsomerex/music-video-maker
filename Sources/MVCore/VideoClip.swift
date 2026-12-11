@@ -19,8 +19,17 @@ final class VideoClipSource: @unchecked Sendable {
     private var readerAtEnd = false
     /// The colour lock of a looping clip: a gain for red, green and blue by time in the file, applied to each picture as it is read (nil = none).
     var gain: ((Double) -> SIMD3<Float>)?
+    /// "Sharpen video clips": how each picture is enlarged before it is drawn (.none = as it is), and the few enlarged pictures kept for reuse.
+    let upscalePath: ClipUpscale.Path
+    private let upscaler: ClipUpscaler?
+    private var enlarged: [(t: Double, img: CGImage)] = []       // at most a handful, never the whole clip
+    static let enlargedKept = 4
+    var heldPictures: (decoded: Int, enlarged: Int) { lock.lock(); defer { lock.unlock() }; return (recent.count, enlarged.count) }   // for tests: nothing piles up
+    var sharpenedCount: Int { upscaler?.count ?? 0 }
+    var sharpenFellBack: Bool { upscaler?.usedFallback ?? false }
 
-    init(url: URL, maxPixel: Int, start: Double = 0, end: Double? = nil) {
+    /// `sharpenFor`: the long side (pixels) the clip will be shown at; nil = don't sharpen.
+    init(url: URL, maxPixel: Int, start: Double = 0, end: Double? = nil, sharpenFor targetLong: Int? = nil, capabilities: ClipUpscale.Capabilities = .current) {
         asset = AVURLAsset(url: url)
         let duration = CMTimeGetSeconds(asset.duration)
         let whole = duration.isFinite && duration > 0 ? duration : 0.001
@@ -40,6 +49,21 @@ final class VideoClipSource: @unchecked Sendable {
             let n = t.naturalSize, scale = min(1, Double(maxPixel) / Double(max(n.width, n.height, 1)))
             outSize = scale < 1 ? CGSize(width: (Double(n.width) * scale / 2).rounded() * 2, height: (Double(n.height) * scale / 2).rounded() * 2) : nil
         } else { track = nil; outSize = nil }
+        if let tl = targetLong, let t {
+            let n = t.naturalSize, sc = min(1, Double(maxPixel) / Double(max(n.width, n.height, 1)))
+            upscalePath = ClipUpscale.choose(srcW: Int((n.width * sc).rounded()), srcH: Int((n.height * sc).rounded()), targetLong: tl, enabled: true, caps: capabilities)
+        } else { upscalePath = .none }
+        upscaler = upscalePath == .none ? nil : ClipUpscaler(path: upscalePath)
+    }
+
+    /// The picture enlarged by the chosen path (the original when not sharpening or when it can't). Called with the lock held.
+    private func sharpened(_ img: CGImage, at t: Double) -> CGImage {
+        guard let up = upscaler else { return img }
+        if let hit = enlarged.first(where: { abs($0.t - t) < 0.0001 }) { return hit.img }
+        guard let out = up.enlarge(img) else { return img }
+        enlarged.append((t, out))
+        if enlarged.count > Self.enlargedKept { enlarged.removeFirst() }
+        return out
     }
     deinit { reader?.cancelReading() }
 
@@ -96,7 +120,7 @@ final class VideoClipSource: @unchecked Sendable {
         while !readerAtEnd, (recent.last?.t ?? -1) < want - tol { readOne() }
         let pick = recent.last(where: { $0.t <= want + tol }) ?? recent.first
         if let p = pick { recent.removeAll { $0.t < min(p.t, want) - 1.0 } }      // keep about a second behind, for frames drawn slightly out of order
-        return pick?.img
+        return pick.map { sharpened($0.img, at: $0.t) }
     }
 
     /// How long the chosen part of the clip plays.
@@ -134,7 +158,7 @@ final class VideoClipSource: @unchecked Sendable {
         let wanted = from + min(local, max(0, seconds - min(0.04, seconds / 2)))
         if let img = sequentialFrame(wanted) { lastKey = key; lastImage = img; return img }
         let img = try? gen.copyCGImage(at: CMTime(seconds: from + min(local, max(0, seconds - min(0.04, seconds / 2))), preferredTimescale: 600), actualTime: nil)
-        if let img { lastKey = key; lastImage = img }
-        return img ?? lastImage
+        if let img { let big = sharpened(img, at: -1 - Double(key)); lastKey = key; lastImage = big; return big }
+        return lastImage
     }
 }

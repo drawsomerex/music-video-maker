@@ -154,7 +154,7 @@ extension LoopVideo {
             for s in scenes {
                 if !names.contains(s.clip) {
                     names.append(s.clip)
-                    ps.append(LoopPainter(clip: dir.appendingPathComponent(s.clip), W: W, H: H, title: ps.isEmpty ? title : nil, trim: p.trims[s.clip] ?? ClipTrim()))
+                    ps.append(LoopPainter(clip: dir.appendingPathComponent(s.clip), W: W, H: H, title: ps.isEmpty ? title : nil, trim: p.trims[s.clip] ?? ClipTrim(), sharpen: p.sharpenClips))
                 }
                 st.append((Int((s.t * Double(LoopVideo.fps)).rounded()), names.firstIndex(of: s.clip)!))
             }

@@ -264,7 +264,7 @@ extension AppModel {
                 if q.sceneChange == .never { q.sceneChange = q.tracks.count > 1 ? .songs : .time }
                 if let f = first { q.clip = f }                      // the video still starts with the first scene
                 LoopVideo.save(q, d)
-                try await LoopVideo.makePreview(clip: d.appendingPathComponent(new), output: d.appendingPathComponent("preview-" + (new as NSString).deletingPathExtension + ".mp4"), trim: q.trims[new] ?? ClipTrim())
+                try await LoopVideo.makePreview(clip: d.appendingPathComponent(new), output: d.appendingPathComponent("preview-" + (new as NSString).deletingPathExtension + ".mp4"), trim: q.trims[new] ?? ClipTrim(), sharpen: q.sharpenClips)
             }
             return q
         }
@@ -319,7 +319,7 @@ extension AppModel {
             }
             var q = p
             try await LoopVideo.makeClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } }
-            if let c = q.clip { await MainActor.run { self?.loopJob?.phase = "Checking the clip and making the loop preview…" }; try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim) }
+            if let c = q.clip { await MainActor.run { self?.loopJob?.phase = "Checking the clip and making the loop preview…" }; try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips) }
             return q
         }
     }
@@ -328,7 +328,7 @@ extension AppModel {
         let cfg = config
         runLoop("Checking the clip and making the loop preview…", estimate: 20) { p, d in
             let q = try await Task.detached(priority: .userInitiated) { var q = p; try LoopVideo.addClip(&q, dir: d, file: url, config: cfg); return q }.value
-            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim) }
+            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips) }
             return q
         }
     }
@@ -339,7 +339,7 @@ extension AppModel {
         runLoop("Making a still clip from the picture…", estimate: 10) { p, d in
             var q = p
             try await LoopVideo.useStill(&q, dir: d, config: cfg)
-            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim) }
+            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips) }
             return q
         }
     }
@@ -350,7 +350,7 @@ extension AppModel {
         runLoop("Making a slow pan and zoom clip from the picture…", estimate: 40) { p, d in
             var q = p
             try await LoopVideo.useKenBurns(&q, dir: d, config: cfg)
-            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim) }
+            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips) }
             return q
         }
     }

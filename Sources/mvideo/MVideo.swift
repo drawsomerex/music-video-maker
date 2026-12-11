@@ -37,7 +37,7 @@ struct MVideo: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "mvideo",
         abstract: "Make a lyric music video in two steps: `plan` (sections + image prompts), then `render` (after you load your pictures).",
-        subcommands: [Plan.self, SetupNative.self, AlignCheck.self, Resync.self, AddIntro.self, Ideas.self, Render.self, Short.self, Preview.self, Loop.self, Fit.self, Draw.self, Direct.self, Check.self, Enhance.self, YouTube.self, Models.self, Settings.self], defaultSubcommand: Plan.self)
+        subcommands: [Plan.self, SetupNative.self, AlignCheck.self, Resync.self, AddIntro.self, Ideas.self, Render.self, Short.self, Preview.self, Loop.self, Fit.self, Draw.self, Direct.self, Check.self, UpscaleModelCommand.self, Enhance.self, YouTube.self, Models.self, Settings.self], defaultSubcommand: Plan.self)
 
     // MARK: Step 1
     struct Plan: AsyncParsableCommand {
@@ -548,6 +548,25 @@ struct MVideo: AsyncParsableCommand {
             if let o = sharpen {
                 let t0 = Date(), ok = await SuperRes.enlarge(u, to: URL(fileURLWithPath: (o as NSString).expandingTildeInPath))
                 print(ok ? "✅ sharper picture saved (\(String(format: "%.1f", Date().timeIntervalSince(t0))) s)" : "Super resolution isn't available on this Mac.")
+            }
+        }
+    }
+
+    struct UpscaleModelCommand: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(commandName: "upscale-model", abstract: "Show whether Apple's sharpening is on this Mac, and with --download fetch it (free, one time), showing progress.")
+        @Flag(help: "Download it now") var download = false
+        func run() async throws {
+            let m = UpscaleModelManager.shared
+            print(m.state.sentence)
+            guard download, !m.state.isReady, !m.state.isUnsupported else { return }
+            let t0 = Date(); m.download()
+            var last = ""
+            while true {
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                let s = m.state.sentence
+                if s != last { print(String(format: "[%5.1fs] ", Date().timeIntervalSince(t0)) + s); last = s }
+                if case .downloading = m.state { continue }
+                break
             }
         }
     }
