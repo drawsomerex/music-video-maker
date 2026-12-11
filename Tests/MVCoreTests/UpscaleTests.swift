@@ -1,6 +1,7 @@
 import XCTest
 import AVFoundation
 import CoreGraphics
+import ImageIO
 @testable import MVCore
 
 /// A pretend Mac for the download tests.
@@ -218,5 +219,24 @@ final class UpscaleTests: XCTestCase {
         XCTAssertEqual(x.width, y.width); XCTAssertEqual(bytes(x), bytes(y), "the same moment looks the same from both sides of the seam")
         let m = a.looped(at: 1.45, sceneLength: 5, blend: 0.4)             // inside the dissolve
         if let main = m.main, let over = m.over { XCTAssertEqual(main.width, over.width); XCTAssertEqual(main.height, over.height) } else { XCTFail("expected a dissolve at the seam") }
+    }
+    /// Pictures: when Apple's model is on this Mac the 4× enlargement really produces a 3840-wide picture; when it isn't, it quietly does nothing.
+    func testPictureEnlargementWorksOrStepsAside() async throws {
+        let dir = FileManager.default.temporaryDirectory, input = dir.appendingPathComponent("sr-in.png"), output = dir.appendingPathComponent("sr-out.jpg")
+        defer { try? FileManager.default.removeItem(at: input); try? FileManager.default.removeItem(at: output) }
+        let ctx = CGContext(data: nil, width: 1400, height: 788, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)!
+        ctx.setFillColor(CGColor(red: 0.3, green: 0.5, blue: 0.8, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 1400, height: 788))
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1)); for k in 0..<30 { ctx.fill(CGRect(x: k * 40, y: k * 20, width: 25, height: 4)) }
+        let d = CGImageDestinationCreateWithURL(input as CFURL, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(d, ctx.makeImage()!, nil); CGImageDestinationFinalize(d)
+        let ok = await SuperRes.enlarge(input, to: output)
+        if SuperRes.usable {
+            XCTAssertTrue(ok)
+            let src = CGImageSourceCreateWithURL(output as CFURL, nil)!, img = CGImageSourceCreateImageAtIndex(src, 0, nil)!
+            XCTAssertEqual(img.width, 3840)
+        } else {
+            XCTAssertFalse(ok, "without the model the picture is left as drawn")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+        }
     }
 }
