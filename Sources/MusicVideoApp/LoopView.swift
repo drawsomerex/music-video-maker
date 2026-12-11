@@ -402,13 +402,13 @@ struct LoopView: View {
         card(3, "The loop clip", "A short clip made by HeyGen from the picture: a still camera with gentle, repeating motion. Its end blends into its start, so it loops without a seam.") {
             VStack(alignment: .leading, spacing: 10) {
                 choice("Movement", selection: $moveStyle) {
-                    Text("Moving loop").tag(0); Text("Ken Burns").tag(1); Text("Still").tag(2)
+                    Text("Moving loop").tag(0); Text("Camera move").tag(1); Text("Still").tag(2)
                 }.disabled(working)
-                    .help("How this scene moves. Every scene can move in its own way, so one video can mix them. A moving loop is made by HeyGen (it costs a little). A slow pan and zoom (Ken Burns) and a still picture are free, made on this Mac in seconds.")
+                    .help("How this scene moves. Every scene can move in its own way, so one video can mix them. A moving loop is made by HeyGen (it costs a little). A camera move on the picture (the Ken Burns effect: a slow pan, zoom, drift or 3D float) and a still picture are free, made on this Mac in seconds.")
                 Text(moveStyle == 0 ? "A moving loop: gentle repeating motion (water, light, weather) made from the picture. You see the price first."
-                     : moveStyle == 1 ? "Ken Burns: a slow, gentle pan and zoom across the picture that comes back exactly to where it began, so it repeats without a seam. Free."
+                     : moveStyle == 1 ? "Camera move (Ken Burns): the camera glides across your picture, and you watch it live below. It repeats without a seam. Free, made on this Mac."
                      : "Still: the picture stays perfectly still. Free and instant.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if moveStyle == 1, let pic = p.picture { KenBurnsEditor(picture: pic).id(pic) }
+                if moveStyle == 1, let pic = p.picture { CameraDirectorView(picture: pic).id(pic) }
                 if moveStyle == 0 {
                 choice("Clip length", selection: Binding(get: { p.clipLength ?? 15 }, set: { length in model.editLoop { $0.clipLength = length } })) {
                     Text("3 seconds").tag(3); Text("5 seconds").tag(5); Text("8 seconds").tag(8); Text("15 seconds").tag(15)
@@ -433,8 +433,8 @@ Button { model.checkClipsThen([ClipRisk.Item(label: "This scene", idea: p.scene,
                             .help(p.picture == nil ? "Add or draw the picture first." : "Makes the chosen length from the picture. You see the price first.")
 }
 if moveStyle == 1 {
-Button { model.loopUseKenBurns() } label: { Label("Make the slow pan and zoom (free)", systemImage: "camera.viewfinder") }.buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
-                            .help("A slow, gentle pan and zoom across this picture, made on this Mac: free and a few seconds. The camera returns exactly where it began, so the clip loops without a seam (no HeyGen order).")
+Button { model.loopUseKenBurns() } label: { Label("Make the camera move clip (free)", systemImage: "camera.viewfinder") }.buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
+                            .help("Makes the clip you see in the live preview, on this Mac: free, and about as long as the move itself (a minute or so for a long one). It loops without a seam (no HeyGen order).")
 }
 if moveStyle == 2 {
 Button { model.loopUseStill() } label: { Label("Use the picture as a still (free)", systemImage: "photo") }.buttonStyle(.borderedProminent).disabled(working || p.picture == nil)

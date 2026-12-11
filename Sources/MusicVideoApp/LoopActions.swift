@@ -347,7 +347,7 @@ extension AppModel {
     func loopUseKenBurns() {
         guard loopProject?.picture != nil else { return }
         let cfg = config
-        runLoop("Making a slow pan and zoom clip from the picture…", estimate: 40) { p, d in
+        runLoop("Making the camera move clip from the picture…", estimate: 40) { p, d in
             var q = p
             try await LoopVideo.useKenBurns(&q, dir: d, config: cfg)
             if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim) }

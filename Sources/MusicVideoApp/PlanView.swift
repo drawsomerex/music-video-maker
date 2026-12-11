@@ -868,7 +868,13 @@ struct DropWell: View {
                     .buttonStyle(.bordered).tint(c.cameraPath != nil ? .accentColor : nil)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(c.cameraPath != nil ? Color.accentColor : .clear, lineWidth: 2))
                     .help("Choose where the camera starts and where it ends. Two dots appear on the picture: drag them.")
-                if c.cameraPath == nil {
+                Menu {
+                    Button("As chosen on the left (default)") { model.setCameraPreset(section: section, preset: nil) }
+                    Divider()
+                    ForEach(CameraPreset.allCases.filter { !$0.usesDepth && $0 != .still }, id: \.self) { p in Button(p.title) { model.setCameraPreset(section: section, preset: p) } }
+                } label: { Label(c.cameraShot.flatMap { $0.preset.flatMap(CameraPreset.init(rawValue:)) }?.title ?? "Camera moves", systemImage: "camera.viewfinder") }
+                    .help("The same ready-made camera moves as the looping video (slow push in, pull back, drift, rise, sink). Pick one to use it for this picture instead of the automatic or hand-made camera; pick “As chosen on the left” to go back.")
+                if c.cameraPath == nil && c.cameraShot == nil {
                     Toggle("Show the aim", isOn: $showShortCrop).toggleStyle(.checkbox).font(.callout)
                         .help("Shows the orange dot the camera moves toward, and the dashed box kept in the tall YouTube Shorts version.")
                     Button("Aim for me") { model.resetFocus(section: section) }

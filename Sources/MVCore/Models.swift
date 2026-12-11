@@ -35,6 +35,7 @@ public struct ImageCandidate: Codable, Identifiable, Hashable {
     /// A camera move chosen by hand: the view travels from `camStart` to `camEnd` (0…1 across and down the picture). nil = the app decides.
     public var camStartX: Double? = nil, camStartY: Double? = nil, camEndX: Double? = nil, camEndY: Double? = nil
     public var camZoom: Int = 0           // 0 = moves closer, 1 = stays level, 2 = moves wider
+    public var cameraShot: CameraShot? = nil   // opt-in: one of the camera director's moves (the same ones as the looping video; flat, no 3D). nil = as before
     public var cameraPath: CameraPath? {
         guard let a = camStartX, let b = camStartY, let c = camEndX, let d = camEndY else { return nil }
         return CameraPath(start: CGPoint(x: a, y: b), end: CGPoint(x: c, y: d), zoom: camZoom)
@@ -68,7 +69,7 @@ public struct ImageCandidate: Codable, Identifiable, Hashable {
     public var videoRepeat: Bool = false       // an imported clip repeats (with a crossfade) instead of holding its last frame while the camera moves
     public var videoEnd: Double? = nil         // where it stops (nil = the end of the clip)
 
-    enum CodingKeys: String, CodingKey { case id, provider, thumbURL, fullURL, pageURL, width, height, credit, query, rank, score, focusX, focusY, tags, thumbFile, fullFile, camStartX, camStartY, camEndX, camEndY, camZoom, videoFile, videoLength, videoStart, videoEnd, videoRepeat, libraryName, focalAX, focalAY, focalBX, focalBY, focalNames, framingLuma, framingEdge, framingAgainst, cameraView, subjectDistance, subjectLimit, checkNote, checkFix, enlarged }
+    enum CodingKeys: String, CodingKey { case id, provider, thumbURL, fullURL, pageURL, width, height, credit, query, rank, score, focusX, focusY, tags, thumbFile, fullFile, camStartX, camStartY, camEndX, camEndY, camZoom, videoFile, videoLength, videoStart, videoEnd, videoRepeat, libraryName, focalAX, focalAY, focalBX, focalBY, focalNames, framingLuma, framingEdge, framingAgainst, cameraView, subjectDistance, subjectLimit, checkNote, checkFix, enlarged, cameraShot }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -90,6 +91,7 @@ public struct ImageCandidate: Codable, Identifiable, Hashable {
         camStartX = try c.decodeIfPresent(Double.self, forKey: .camStartX); camStartY = try c.decodeIfPresent(Double.self, forKey: .camStartY)
         camEndX = try c.decodeIfPresent(Double.self, forKey: .camEndX); camEndY = try c.decodeIfPresent(Double.self, forKey: .camEndY)
         camZoom = try c.decodeIfPresent(Int.self, forKey: .camZoom) ?? 0
+        cameraShot = ((try? c.decodeIfPresent(CameraShot.self, forKey: .cameraShot)) ?? nil)
         videoFile = try c.decodeIfPresent(String.self, forKey: .videoFile)
         videoLength = try c.decodeIfPresent(Double.self, forKey: .videoLength)
         videoStart = try c.decodeIfPresent(Double.self, forKey: .videoStart) ?? 0

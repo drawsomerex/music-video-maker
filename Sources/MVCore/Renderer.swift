@@ -94,7 +94,7 @@ public final class FrameComposer: @unchecked Sendable {
             let scene = PhotoScene(box: sceneBox, a: a, b: max(e, a + 1), seed: sceneSeed,
                                  focus: CGPoint(x: c?.focusX ?? 0.5, y: c?.focusY ?? 0.5), vertical: settings.vertical,
                                  shotInterval: dyn ? style.shotInterval : nil, shake: dyn && style.shake, calm: dyn && style.calm,
-                                 video: repeatSource, beats: beats, preferredMode: candidateMode, camera: c?.cameraPath)
+                                 video: repeatSource, beats: beats, preferredMode: candidateMode, camera: c?.cameraPath, shot: c?.cameraShot)
             Self.configureScene(scene, section: sec, candidate: c, sourceStart: i == 0 ? 0 : sec.start + off, segments: segs, tailFocal: tailFocal, work: work)
             sc.append(scene)
         }

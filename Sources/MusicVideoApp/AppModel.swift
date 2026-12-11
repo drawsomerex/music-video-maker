@@ -996,6 +996,13 @@ final class AppModel: ObservableObject {
             if c.cameraPath == nil { c.camStartX = 0.30; c.camStartY = 0.5; c.camEndX = 0.70; c.camEndY = 0.5; c.camZoom = 0 }
         }
     }
+    /// Opt in to one of the camera director's moves (the same names as in the looping video) for this picture; nil goes back to the automatic or hand-made camera.
+    func setCameraPreset(section: Int, preset: CameraPreset?) {
+        updateCandidate(section: section) { c in
+            guard let p = preset else { c.cameraShot = nil; return }
+            var s = CameraShot.preset(p); s.depth = CameraDepth(); c.cameraShot = s
+        }
+    }
     func useAutomaticCamera(section: Int) { updateCandidate(section: section) { $0.camStartX = nil; $0.camStartY = nil; $0.camEndX = nil; $0.camEndY = nil } }
     func moveCameraPoint(section: Int, end: Bool, x: Double, y: Double) {
         let nx = min(0.97, max(0.03, x)), ny = min(0.97, max(0.03, y))
