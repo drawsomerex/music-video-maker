@@ -81,21 +81,38 @@ final class ClipUpscaler: @unchecked Sendable {
     private var session: Any?               // VTFrameProcessor (macOS 26)
     private var config: Any?
     private var failed = false
+    private var bufs: (CVPixelBuffer, CVPixelBuffer)?
     private(set) var usedFallback = false   // the 2× scaler was wanted but failed: plain Lanczos was used instead
     private(set) var count = 0
 
     init(path: ClipUpscale.Path) { self.path = path }
+    private let gate = NSLock()
+    /// One scaler (and one Apple session) is shared by every clip reader that needs the same path: a second session costs a lot of memory.
+    private static let sharedLock = NSLock()
+    nonisolated(unsafe) private static var sharedByPath: [String: ClipUpscaler] = [:]
+    static func shared(_ path: ClipUpscale.Path) -> ClipUpscaler {
+        sharedLock.lock(); defer { sharedLock.unlock() }
+        let key = "\(path)"
+        if let s = sharedByPath[key] { return s }
+        let s = ClipUpscaler(path: path); sharedByPath[key] = s; return s
+    }
+    /// Frees the shared sessions (when a video is finished).
+    static func releaseShared() { sharedLock.lock(); sharedByPath = [:]; sharedLock.unlock() }
     deinit { if #available(macOS 26.0, *), let s = session as? VTFrameProcessor { s.endSession() } }
 
     /// The enlarged picture (nil = leave the picture as it is).
     func enlarge(_ img: CGImage) -> CGImage? {
-        switch path {
-        case .none: return nil
-        case .lanczos(let w, let h): count += 1; return lanczos(img, w, h)
-        case .lowLatency2x(let pw, let ph):
-            if #available(macOS 26.0, *), !failed, let out = lowLatency(img, pw, ph) { count += 1; return out }
-            failed = true; usedFallback = true; count += 1
-            return lanczos(img, pw * 2, ph * 2)
+        gate.lock(); defer { gate.unlock() }
+        // Core Image hands back many temporary objects; without this pool they pile up (measured: +1.8 GB over a 16-second clip) until the whole video is drawn.
+        return autoreleasepool { () -> CGImage? in
+            switch path {
+            case .none: return nil
+            case .lanczos(let w, let h): count += 1; return lanczos(img, w, h)
+            case .lowLatency2x(let pw, let ph):
+                if #available(macOS 26.0, *), !failed, let out = lowLatency(img, pw, ph) { count += 1; return out }
+                failed = true; usedFallback = true; count += 1
+                return lanczos(img, pw * 2, ph * 2)
+            }
         }
     }
 
@@ -105,7 +122,7 @@ final class ClipUpscaler: @unchecked Sendable {
         let k = Double(w) / Double(img.width)
         c = c.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: Double(h) / Double(img.height) / k])
         c = c.applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.35])
-        return ci.createCGImage(c, from: CGRect(x: 0, y: 0, width: w, height: h), format: .BGRA8, colorSpace: space)
+        return plainImage(c.cropped(to: CGRect(x: 0, y: 0, width: w, height: h)), space)
     }
 
     @available(macOS 26.0, *)
@@ -124,7 +141,9 @@ final class ClipUpscaler: @unchecked Sendable {
             CVPixelBufferCreate(nil, w, h, (a[kCVPixelBufferPixelFormatTypeKey as String] as? NSNumber)?.uint32Value ?? kCVPixelFormatType_32BGRA, a as CFDictionary, &pb)
             return pb
         }
-        guard let inPB = buffer(cfg.sourcePixelBufferAttributes, pw, ph), let outPB = buffer(cfg.destinationPixelBufferAttributes, pw * 2, ph * 2) else { return nil }
+        // the same two buffers every time (new ones for every picture pile up in the graphics memory)
+        if bufs == nil { if let a = buffer(cfg.sourcePixelBufferAttributes, pw, ph), let b = buffer(cfg.destinationPixelBufferAttributes, pw * 2, ph * 2) { bufs = (a, b) } }
+        guard let (inPB, outPB) = bufs else { return nil }
         var src = CIImage(cgImage: img)
         if img.width != pw || img.height != ph {                       // reduce first (a clip bigger than the scaler takes)
             let k = Double(pw) / Double(img.width)
@@ -140,7 +159,18 @@ final class ClipUpscaler: @unchecked Sendable {
         done.wait()
         guard box.ok else { return nil }
         let out = CIImage(cvPixelBuffer: outPB, options: [.colorSpace: space])
-        return ci.createCGImage(out, from: out.extent, format: .BGRA8, colorSpace: space)
+        return plainImage(out, space)
+    }
+
+    /// A picture held in ordinary memory (not graphics memory), so many of them in flight never pile up as GPU surfaces.
+    private func plainImage(_ c: CIImage, _ space: CGColorSpace) -> CGImage? {
+        let w = Int(c.extent.width), h = Int(c.extent.height), bpr = w * 4
+        var bytes = Data(count: bpr * h)
+        bytes.withUnsafeMutableBytes { ci.render(c, toBitmap: $0.baseAddress!, rowBytes: bpr, bounds: c.extent, format: .BGRA8, colorSpace: space) }
+        guard let provider = CGDataProvider(data: bytes as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: bpr, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
     private final class ResultBox: @unchecked Sendable { var ok = false }
 }

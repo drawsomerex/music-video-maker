@@ -25,7 +25,8 @@ final class VideoClipSource: @unchecked Sendable {
     private var enlarged: [(t: Double, img: CGImage)] = []       // at most a handful, never the whole clip
     static let enlargedKept = 4
     var heldPictures: (decoded: Int, enlarged: Int) { lock.lock(); defer { lock.unlock() }; return (recent.count, enlarged.count) }   // for tests: nothing piles up
-    var sharpenedCount: Int { upscaler?.count ?? 0 }
+    private var mine = 0                                          // pictures enlarged by this source
+    var sharpenedCount: Int { mine }
     var sharpenFellBack: Bool { upscaler?.usedFallback ?? false }
 
     /// `sharpenFor`: the long side (pixels) the clip will be shown at; nil = don't sharpen.
@@ -53,7 +54,7 @@ final class VideoClipSource: @unchecked Sendable {
             let n = t.naturalSize, sc = min(1, Double(maxPixel) / Double(max(n.width, n.height, 1)))
             upscalePath = ClipUpscale.choose(srcW: Int((n.width * sc).rounded()), srcH: Int((n.height * sc).rounded()), targetLong: tl, enabled: true, caps: capabilities)
         } else { upscalePath = .none }
-        upscaler = upscalePath == .none ? nil : ClipUpscaler(path: upscalePath)
+        upscaler = upscalePath == .none ? nil : ClipUpscaler.shared(upscalePath)
     }
 
     /// The picture enlarged by the chosen path (the original when not sharpening or when it can't). Called with the lock held.
@@ -61,6 +62,7 @@ final class VideoClipSource: @unchecked Sendable {
         guard let up = upscaler else { return img }
         if let hit = enlarged.first(where: { abs($0.t - t) < 0.0001 }) { return hit.img }
         guard let out = up.enlarge(img) else { return img }
+        mine += 1
         enlarged.append((t, out))
         if enlarged.count > Self.enlargedKept { enlarged.removeFirst() }
         return out
