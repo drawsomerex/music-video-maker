@@ -83,64 +83,33 @@ extension LoopVideo {
         }
     }
 
-    /// Writes `picture` as a clip of one full cycle of `path` (1080p) with a slow camera move through the points and back to the first. The camera
-    /// path is closed — the frame after the last is the first — so the clip repeats without a seam. A picture that is not widescreen keeps its black
-    /// bars. The camera never looks past the edge of the frame.
+    /// Writes `picture` as a clip of one full cycle of the older `path` of dots (1080p). The dots are read as a camera shot, so this is the same engine as the
+    /// camera director's: a closed loop (the frame after the last is the first), black bars kept, and the camera never looks past the edge of the picture.
     public static func makeKenBurnsClip(picture: URL, output: URL, path: KenBurnsPath = .standard, width: Int = 1920, height: Int = 1080) async throws {
-        guard let img = loadImage(picture, maxPixel: 3840) else { throw MVError("That picture could not be read.") }
-        let path = path.cleaned
-        let frames = max(1, Int((path.seconds * Double(fps)).rounded()))
-        try? FileManager.default.removeItem(at: output)
-        let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000, AVVideoMaxKeyFrameIntervalKey: fps, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height])
-        writer.add(input)
-        guard writer.startWriting() else { throw MVError("The Ken Burns clip could not be started: \(writer.error?.localizedDescription ?? "unknown")") }
-        writer.startSession(atSourceTime: .zero)
-        let W = Double(width), H = Double(height)
-        let iw = Double(img.width), ih = Double(img.height), target = W / H
-        // the same fitted picture as the still clip: a square cover is shown whole with black bars, never cropped
-        let fit = abs(iw / ih / target - 1) > PictureFit.tolerance ? min(W / iw, H / ih) : max(W / iw, H / ih)
-        let w = iw * fit, h = ih * fit
-        for f in 0..<frames {
-            guard let pb = pixelBuffer(width, height) else { throw MVError("Not enough memory to make the Ken Burns clip.") }
-            let cam = path.camera(at: Double(f) / Double(frames))           // 0 up to (just under) 1: frame `frames` would be frame 0 again
-            let z = cam.zoom
-            // the middle of what the camera sees, kept so that what it sees stays inside the frame
-            let cx = min(max(cam.x * W, W / (2 * z)), W - W / (2 * z)), cy = min(max(cam.y * H, H / (2 * z)), H - H / (2 * z))
-            paint(pb) { ctx in
-                ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
-                ctx.interpolationQuality = .high
-                ctx.saveGState()
-                ctx.translateBy(x: W / 2, y: H / 2)
-                ctx.scaleBy(x: z, y: z)
-                ctx.translateBy(x: -cx, y: -(H - cy))                         // the picture's y runs up in the context, the point's y runs down
-                ctx.draw(img, in: CGRect(x: (W - w) / 2, y: (H - h) / 2, width: w, height: h))
-                ctx.restoreGState()
-            }
-            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
-            adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps)))
-        }
-        input.markAsFinished()
-        await writer.finishWriting()
-        if writer.status != .completed { throw MVError("The Ken Burns clip could not be saved: \(writer.error?.localizedDescription ?? "unknown")") }
+        try await makeCameraClip(shot: CameraShot(legacy: path), picture: picture, output: output, width: width, height: height)
     }
 
-    /// Makes the project's picture its clip with a slow pan and zoom that loops perfectly: no generated motion, no cost.
-    public static func useKenBurns(_ p: inout LoopProject, dir: URL, config: Config = .load()) async throws {
+    /// Makes the project's picture its clip with the camera move chosen for it (the gentle back-and-forth drift unless chosen otherwise): no generated motion, no cost.
+    public static func useKenBurns(_ p: inout LoopProject, dir: URL, config: Config = .load(), progress: ((Double) -> Void)? = nil) async throws {
         guard let pic = p.picture else { throw MVError("Add or draw the picture first.") }
         let tmp = dir.appendingPathComponent("kenburns-\(UUID().uuidString.prefix(8)).mp4")
         defer { try? FileManager.default.removeItem(at: tmp) }
-        let path = (p.kenBurnsPaths[pic] ?? .standard).cleaned
-        try await makeKenBurnsClip(picture: dir.appendingPathComponent(pic), output: tmp, path: path)
+        var shot = cameraShot(p, picture: pic)
+        var depth: DepthMap? = nil
+        if shot.depth.strength > 0 {                                   // 3D: the picture's saved depth, or measured now (kept for next time)
+            let url = dir.appendingPathComponent(pic)
+            if let found = DepthEstimator.ensure(picture: url, settings: shot.depth) { depth = found.0; shot.depth = found.1; p.cameraShots[pic] = shot }
+            else { shot.depth.strength = 0 }
+        }
+        try await makeCameraClip(shot: shot, picture: dir.appendingPathComponent(pic), depth: depth, output: tmp, progress: progress)
         try addClip(&p, dir: dir, file: tmp, config: config)
         guard let c = p.clip else { return }
-        p.versionQualities[c] = "Ken Burns (slow pan and zoom on the picture)"; p.versionCosts[c] = 0; p.clipWarning = nil
-        // the clip is one closed cycle: play all of it and dissolve nothing at the join, so the camera never runs back over itself
-        p.trims[c] = ClipTrim(start: 0, end: path.seconds, blend: 0)
-        p.loopScores[c] = 0; p.loopDrift[c] = 0                  // a closed path is a perfect loop (nothing to measure)
+        let name = shot.preset.flatMap(CameraPreset.init(rawValue:))?.title
+        p.versionQualities[c] = "Ken Burns (slow pan and zoom on the picture)" + (name.map { " — \($0)" } ?? "") + (depth != nil ? ", 3D" : "")
+        p.versionCosts[c] = 0; p.clipWarning = nil
+        // a closed move is one whole cycle: play all of it and dissolve nothing at the join; a one-way move ends where the long video softly dissolves back to its start
+        p.trims[c] = ClipTrim(start: 0, end: shot.seconds, blend: shot.repeatMode == .oneWayBlend ? shot.blendSeconds : 0)
+        p.loopScores[c] = 0; p.loopDrift[c] = 0
     }
 }
 
