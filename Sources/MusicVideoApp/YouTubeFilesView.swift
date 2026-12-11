@@ -4,6 +4,7 @@ import AppKit
 import MVCore
 
 struct YouTubeFilesRow: View {
+    nonisolated(unsafe) static var demoOpened = false
     let files: (thumbnail: URL, description: URL)?
     let busy: Bool
     var vertical = false               // a Short: a tall cover and a narrow layout
@@ -79,6 +80,7 @@ struct YouTubeFilesRow: View {
         .padding(12).frame(maxWidth: 900, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
         .sheet(item: $studioItem) { item in ThumbnailStudio(source: item.source) }
+        .onAppear { if studio != nil, Updater.env["MV_DEMO_THUMB"] != nil, !Self.demoOpened, let src = studio?() { Self.demoOpened = true; studioItem = StudioSheetItem(source: src) } }      // test hook: open the thumbnail designer straight away
     }
 }
 

@@ -23,7 +23,7 @@ struct ThumbnailStudio: View {
                 ThumbnailPanels(model: model).frame(width: 390)
             }
         }
-        .frame(minWidth: 1080, idealWidth: 1120, minHeight: 700, idealHeight: 760)
+        .frame(minWidth: 1020, idealWidth: 1100, minHeight: 640, idealHeight: 700)
         .confirmationDialog("Keep your changes?", isPresented: $askClose, titleVisibility: .visible) {
             Button("Keep my changes") { finish(save: true) }
             Button("Throw them away", role: .destructive) { dismiss() }

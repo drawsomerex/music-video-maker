@@ -10,7 +10,9 @@ final class HelpGuideTests: XCTestCase {
             ("Can I make a 3 second clip?", "clipLength"),
             ("How do I recover a paid clip after Stop?", "clipRecovery"),
             ("How do I split and join pictures?", "parts"),
-            ("Can I revert an app version and stay there?", "updates")
+            ("Can I revert an app version and stay there?", "updates"),
+            ("How do I move the words on my thumbnail and make the title bigger?", "thumbnail"),
+            ("Can I try the thumbnail designer on a practice picture?", "thumbnail")
         ]
         for (question, expected) in cases {
             XCTAssertTrue(HelpGuide.relevant(to: question).contains { $0.id == expected }, "\(question) must retrieve \(expected)")

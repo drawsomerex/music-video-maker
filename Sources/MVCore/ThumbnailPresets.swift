@@ -122,6 +122,7 @@ public enum ThumbnailChecks {
         let d = design ?? ThumbnailDesign()
         for id in ["title", "line", "badge"] {
             guard let f = out.frames[id], let px = out.textPx[id] else { continue }
+            if id == "line" && px >= Double(out.image.height) * 0.03 { continue }          // the line under the title is meant to be small
             let small = px * ThumbnailGuides.smallestWidth / Double(out.width)
             let isMain = id == "title"
             if small < ThumbnailGuides.smallestLegibleText * (isMain ? 1 : 0.8) { found.append(Problem(element: id, message: isMain ? "At the small search size the title is hard to read: try Bigger." : "This is very small in a search result.")); continue }
