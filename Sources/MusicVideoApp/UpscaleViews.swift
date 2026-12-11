@@ -57,3 +57,19 @@ struct SharpenClipsRow: View {
             : "while the video is made, each clip picture is enlarged with a high-quality sharpening method. (Apple's sharper method needs macOS 26.)"
     }
 }
+
+/// Developer aid: `MV_UPSCALE_DEMO=1` shows both sharpening controls over the window and starts the download after two seconds, so the
+/// progress can be watched without clicking anywhere (use with `MV_UPSCALE_SIM=slow|fail|old` to pretend the models are missing).
+struct UpscaleDemoPanel: View {
+    @State private var on = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Sharpening (demo)").font(.headline)
+            UpscaleModelRow()
+            Divider()
+            SharpenClipsRow(isOn: $on)
+        }
+        .padding(16).frame(width: 520).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)).padding(20)
+        .task { try? await Task.sleep(nanoseconds: 2_000_000_000); if ProcessInfo.processInfo.environment["MV_UPSCALE_DEMO"] == "auto" { UpscaleModelManager.shared.download() } }
+    }
+}
