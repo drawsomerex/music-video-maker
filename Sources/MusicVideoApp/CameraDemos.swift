@@ -59,7 +59,6 @@ struct CameraDemoView: View {
     }
 }
 
-private func smoothstep(_ x: Double) -> Double { let c = min(1, max(0, x)); return c * c * (3 - 2 * c) }
 /// 0…1…0, once every `period` seconds.
 private func pingpong(_ t: Double, _ period: Double = 4) -> Double { let p = (t / period).truncatingRemainder(dividingBy: 1); return smoothstep(p < 0.5 ? p * 2 : 2 - p * 2) }
 
