@@ -116,3 +116,20 @@ final class CameraRenderTests: XCTestCase {
         XCTAssertFalse(sc.hasDepth)
     }
 }
+
+final class CameraSeamTests: XCTestCase {
+    func testTheJoinCheckPassesLoopsAndCatchesAHardRestartUntilFixed() throws {
+        let r = try XCTUnwrap(CameraRenderer.shared)
+        let ctx = CGContext(data: nil, width: 1600, height: 900, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        for k in 0..<34 { ctx.setFillColor(CGColor(gray: k % 2 == 0 ? 0.1 : 0.9, alpha: 1)); ctx.fill(CGRect(x: k * 50, y: 0, width: 50, height: 900)) }
+        let sc = try XCTUnwrap(r.makeScene(image: ctx.makeImage()!))
+        var shots = [CameraShot.preset(.driftRight), CameraShot.preset(.float), CameraShot.preset(.lookAround)]
+        shots = shots.map { var s = $0; s.seconds = 10; return s }
+        for s in shots { let rep = CameraSeam.check(shot: s, scene: sc, renderer: r); XCTAssertTrue(rep.ok, "\(s.preset ?? "") \(rep)") }
+        var hard = CameraShot.preset(.pushIn, amount: 1); hard.seconds = 10; hard.blend = 0.4
+        let bad = CameraSeam.check(shot: hard, scene: sc, renderer: r)
+        XCTAssertFalse(bad.ok, "\(bad)")
+        let fixed = CameraSeam.check(shot: CameraRig(hard).fixedForJoin(), scene: sc, renderer: r)
+        XCTAssertTrue(fixed.ok, "\(fixed)")
+    }
+}

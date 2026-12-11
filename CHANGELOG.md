@@ -4,6 +4,10 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+- Looping videos: the Ken Burns editor is now a camera director (both designs). Move tiles play live on your own picture (slow push in, pull back, drift, rise, look around, float, vertigo zoom), three plain sliders (How far, How slow, How smooth), a live preview with play/pause and a bar to jump to any moment, and a small animated "?" that explains each control. "Make my own" has stops, tilt, rest and ease.
+- Looping videos: "How should it repeat?" (Back and forth, One way then a soft blend, Endless drift), "Check the join" with a one-click "Fix it", and "Play the join".
+- Looping videos: "Make it 3D": near things move more than far things. Quick 3D needs no download; "Get Better 3D" (about 50 MB, one time, with a progress bar and Try again) adds Depth Anything V2 Small.
+- Fixed: dragging a Ken Burns dot to the edge did nothing at some zoom levels; the camera now reaches the edge of the picture at any zoom. Older numbered-dot projects still open and look the same.
 
 ## [2.0.15] - 2026-12-06
 - "Report a problem" now emails you instead of filing a GitHub issue. The app posts the report (plain text, the typed words plus the app version and Mac type) to a small workflow on your own n8n (relay/n8n-report-workflow.json, setup in relay/README.md), which checks it, limits it and emails it through your SMTP server to a fixed address. The app holds no password or key. The "My reports" tab and the GitHub status check are gone (email has no public status). If the internet is off, the window now says so.

@@ -282,3 +282,29 @@ extension LoopVideo {
         if writer.status != .completed { throw MVError("The camera move could not be saved: \(writer.error?.localizedDescription ?? "unknown")") }
     }
 }
+
+/// "Check the join": does the end of the clip meet its start without a jump the viewer would notice?
+public struct CameraSeamReport: Equatable {
+    public var ok: Bool
+    public var jump: Double, step: Double          // the picture change across the join, and across an ordinary step (0…1, share of full brightness)
+    public var message: String
+}
+public enum CameraSeam {
+    public static func check(shot: CameraShot, scene: CameraScene, renderer: CameraRenderer) -> CameraSeamReport {
+        let rig = CameraRig(shot), n = rig.frameCount(fps: LoopVideo.fps)
+        func px(_ f: Int) -> [UInt8]? { renderer.pixels(scene, depth: rig.shot.depth, layers: [.init(rig.frame(at: rig.u(forFrame: min(max(0, f), n - 1), of: n)))], width: 160, height: 90) }
+        func diff(_ a: [UInt8], _ b: [UInt8]) -> Double {
+            var s = 0.0; var c = 0.0
+            for i in stride(from: 0, to: a.count, by: 4) { for k in 0..<3 { s += abs(Double(a[i + k]) - Double(b[i + k])); c += 1 } }
+            return s / max(1, c) / 255
+        }
+        guard let last = px(n - 1), let first = px(0) else { return CameraSeamReport(ok: true, jump: 0, step: 0, message: "The join could not be checked on this Mac.") }
+        var step = 0.0
+        for k in [n / 5, n / 2, (4 * n) / 5] { if let a = px(k), let b = px(k + 1) { step = max(step, diff(a, b)) } }
+        let jump = diff(last, first)
+        let soft = shot.repeatMode == .oneWayBlend && shot.blendSeconds >= 0.8
+        if soft { return CameraSeamReport(ok: true, jump: jump, step: step, message: "Seamless. At the end the picture softly dissolves back to the start, so you will not see a jump.") }
+        if jump <= max(step * 2.5, 0.004) { return CameraSeamReport(ok: true, jump: jump, step: step, message: shot.repeatMode == .endless ? "Seamless. The drift is a smooth loop with nothing to hide." : "Seamless. The camera comes back to where it began.") }
+        return CameraSeamReport(ok: false, jump: jump, step: step, message: "You will notice a jump where the clip starts again. “Fix it” makes the picture softly dissolve from the end back to the start.")
+    }
+}
