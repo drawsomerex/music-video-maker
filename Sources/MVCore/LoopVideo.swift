@@ -1285,7 +1285,8 @@ public enum LoopVideo {
             }
             return enc.finishPiece()
         }
-        progress(scenes.painters.count > 1 ? "Drawing the \(scenes.painters.count) scenes…" : "Drawing the loop…", 0.02)
+        let sharpenNote = scenes.painters.map { $0.late.upscalePath.sentence }.first { !$0.isEmpty } ?? ""        // shown while the clips are enlarged picture by picture
+        progress((scenes.painters.count > 1 ? "Drawing the \(scenes.painters.count) scenes…" : "Drawing the loop…") + (sharpenNote.isEmpty ? "" : " " + sharpenNote + "…"), 0.02)
         var middles: [[CMSampleBuffer]] = []
         for (k, painter) in scenes.painters.enumerated() {                                // each scene's loop once, a keyframe every two seconds
             for f in 0..<scenes.periods[k] {
@@ -1368,7 +1369,7 @@ public enum LoopVideo {
             if vi % (fps * 60) == 0 && did {
                 let el = Date().timeIntervalSince(started), frac = Double(vi) / Double(totalFrames)
                 let left = frac > 0.01 ? el / frac * (1 - frac) : 0
-                progress("Writing the video: \(clock(vt)) of \(clock(Double(totalFrames) / Double(fps)))" + (left > 30 ? " · about \(Int(left / 60) + 1) min left" : ""), 0.04 + 0.96 * frac)
+                progress("Writing the video: \(clock(vt)) of \(clock(Double(totalFrames) / Double(fps)))" + (left > 30 ? " · about \(Int(left / 60) + 1) min left" : "") + (sharpenNote.isEmpty ? "" : " · " + sharpenNote), 0.04 + 0.96 * frac)
             }
         }
         if !vDone { vIn.markAsFinished() }

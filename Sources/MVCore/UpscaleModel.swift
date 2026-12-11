@@ -74,7 +74,12 @@ public struct VTUpscaleModelBackend: UpscaleModelBackend {
 
 /// Keeps the state, polls the progress, and offers download / stop / try again. One shared instance serves the whole app.
 public final class UpscaleModelManager: ObservableObject, @unchecked Sendable {
-    public static let shared = UpscaleModelManager()
+    /// The one the whole app uses. Test hook: `MV_UPSCALE_SIM=slow|fail|old` pretends the models are missing (slow download, one failure then success, or an older Mac)
+    /// so the screens can be checked without removing Apple's real files.
+    public static let shared: UpscaleModelManager = {
+        if let sim = ProcessInfo.processInfo.environment["MV_UPSCALE_SIM"] { return UpscaleModelManager(backend: SimulatedUpscaleBackend(sim)) }
+        return UpscaleModelManager()
+    }()
 
     @Published public private(set) var state: UpscaleModelState
     private let backend: UpscaleModelBackend
@@ -193,4 +198,31 @@ final class DownloadWaiter: @unchecked Sendable {
     func finish(_ e: Error?) { lock.lock(); done = true; err = e; lock.unlock() }
     var isFinished: Bool { lock.lock(); defer { lock.unlock() }; return done }
     var error: Error? { lock.lock(); defer { lock.unlock() }; return err }
+}
+
+/// For checking the screens only (see `MV_UPSCALE_SIM`).
+final class SimulatedUpscaleBackend: UpscaleModelBackend, @unchecked Sendable {
+    let mode: String
+    private let lock = NSLock()
+    private var started: [UpscaleModelKind: Date] = [:], done: Set<UpscaleModelKind> = [], tries = 0
+    init(_ mode: String) { self.mode = mode }
+    var unsupportedReason: String? { mode == "old" ? upscaleNeedsMac26 : nil }
+    private func fraction(_ k: UpscaleModelKind) -> Double {
+        guard let t = started[k] else { return 0 }
+        return min(1, Date().timeIntervalSince(t) / 12)               // 12 seconds per model
+    }
+    func status(_ k: UpscaleModelKind) -> UpscaleRawStatus {
+        lock.lock(); defer { lock.unlock() }
+        if done.contains(k) { return .ready }
+        return started[k] != nil ? .downloading : .downloadRequired
+    }
+    func percent(_ k: UpscaleModelKind) -> Double { lock.lock(); defer { lock.unlock() }; return done.contains(k) ? 1 : fraction(k) }
+    func startDownload(_ k: UpscaleModelKind, completion: @escaping @Sendable (Error?) -> Void) {
+        lock.lock(); started[k] = Date(); let attempt = tries; if k == .image { tries += 1 }; lock.unlock()
+        DispatchQueue.global().asyncAfter(deadline: .now() + (mode == "fail" && attempt == 0 ? 5 : 12)) { [self] in
+            lock.lock()
+            if mode == "fail" && attempt == 0 { started[k] = nil; lock.unlock(); completion(URLError(.notConnectedToInternet)); return }
+            done.insert(k); lock.unlock(); completion(nil)
+        }
+    }
 }

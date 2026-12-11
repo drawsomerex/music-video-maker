@@ -24,6 +24,11 @@ public final class FrameComposer: @unchecked Sendable {
     let D: Double
     let fadeIn: Double, fadeOut: Double
     public let totalDuration: Double
+    /// "Sharpening video clips…" when this video has clips that are enlarged picture by picture as it is made (empty = none), for the progress line.
+    public var sharpenNote: String { scenes.compactMap { sc -> String? in
+        let all = ([sc.video].compactMap { $0 }) + sc.clipTrack.map { $0.source }
+        return all.map { $0.upscalePath.sentence }.first { !$0.isEmpty }
+    }.first ?? "" }
     private var loopFirstImage: CGImage?
     private let loopLock = NSLock()
 
@@ -280,6 +285,8 @@ public enum VideoRenderer {
         let composer = FrameComposer(plan: plan, work: work, settings: settings, short: short, beats: beats)
         let W = settings.width, H = settings.height, fps = settings.fps
         let total = Int(ceil(composer.totalDuration * Double(fps)))
+        let sharpen = composer.sharpenNote
+        if !sharpen.isEmpty { progress?(sharpen + "…", 0) }
 
         try? FileManager.default.removeItem(at: output)
         let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
@@ -380,7 +387,7 @@ public enum VideoRenderer {
                     if written % max(1, workers()) == 0 || written == total {
                         let done = Double(written) / Double(total)
                         let el = Date().timeIntervalSince(startTime)
-                        progress?("Rendering video (\(String(format: "%.1f", Double(written) / max(el, 0.01))) fps)", done)
+                        progress?("Rendering video (\(String(format: "%.1f", Double(written) / max(el, 0.01))) fps)" + (sharpen.isEmpty ? "" : " · " + sharpen), done)
                     }
                     continue
                 }

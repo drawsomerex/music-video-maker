@@ -80,5 +80,7 @@ The app finds releases via the GitHub API and installs `*native*.zip` after chec
 | Automatic picture check + "Fix it" | `Pipeline.fixSectionImage` | `LoopVideo.fixPicture` |
 | "Make highest quality" (xhigh, ~7¢, existing pictures only) | `Pipeline.highestQualitySectionImage` | `LoopVideo.highestQuality` |
 | 4× on-device sharpening of every drawn picture | `SuperRes` in `generateSectionImage` | `SuperRes` in `LoopVideo.storePicture` |
+| "Picture sharpening" row (Apple model download, progress, Not available on macOS 14/15) | `ReferenceRows` → `UpscaleModelRow` | the same `ReferenceRows` |
+| "Sharpen video clips" (per-picture clip enlargement at render, `ClipUpscale`/`VideoClipSource`) | `ClipPanel` (`Plan.sharpenClips`) | loop clip card (`LoopProject.sharpenClips`) |
 | View larger, earlier versions kept | ✓ | ✓ |
 | Extend a photo to 16:9 | ✓ | ✓ |

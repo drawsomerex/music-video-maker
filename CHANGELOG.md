@@ -4,6 +4,7 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+- Sharper pictures and clips. "Picture sharpening" (under Picture quality, music video and looping video, both designs) shows whether Apple's free sharpening is on this Mac, with a "Download now" button (about 130 MB, once), a progress bar and percent, "Stop", a plain "Try again" if it fails or the Mac is offline, and "Not available on this Mac (needs macOS 26)" on macOS 14/15. Pictures never trigger a hidden download any more. New setting "Sharpen video clips" (on by default, same name everywhere): HeyGen clips are enlarged and sharpened one picture at a time while the video is made (Apple's 2× on macOS 26, high-quality Lanczos plus a mild sharpen on 14/15); clip files are untouched and the progress line says "Sharpening video clips".
 
 ## [2.0.15] - 2026-12-06
 - "Report a problem" now emails you instead of filing a GitHub issue. The app posts the report (plain text, the typed words plus the app version and Mac type) to a small workflow on your own n8n (relay/n8n-report-workflow.json, setup in relay/README.md), which checks it, limits it and emails it through your SMTP server to a fixed address. The app holds no password or key. The "My reports" tab and the GitHub status check are gone (email has no public status). If the internet is off, the window now says so.
