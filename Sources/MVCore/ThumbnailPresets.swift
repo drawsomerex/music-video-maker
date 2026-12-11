@@ -84,6 +84,8 @@ public struct ThumbnailLooks: Codable, Equatable {
     }
     public mutating func delete(_ id: String) { looks.removeAll { $0.id == id }; if defaultID == id { defaultID = nil } }
     public var defaultDesign: ThumbnailDesign? { defaultID.flatMap { id in looks.first { $0.id == id }?.design } }
+    /// The design to draw for a project: its own, or (when it has none) the look you chose for all your videos, or nil = the app's own.
+    public static func effective(_ own: ThumbnailDesign?) -> ThumbnailDesign? { own ?? load().defaultDesign }
     /// Applies a saved look to a design: its style, with this video's picture, words and extra words kept.
     public static func apply(_ look: SavedThumbLook, to d: ThumbnailDesign) -> ThumbnailDesign {
         var o = look.design

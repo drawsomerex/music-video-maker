@@ -10,9 +10,11 @@ struct YouTubeFilesRow: View {
     var text: Binding<ThumbnailText>? = nil                        // what is written on the thumbnail (nil = no choice, e.g. a Short's cover)
     var auto: (title: String, badge: String?, line: String?) = ("", nil, nil)   // the automatic words, shown as placeholders
     var revision = 0                   // changes when the thumbnail was drawn again
+    var studio: (() -> ThumbnailStudioSource?)? = nil              // opens the thumbnail editor (nil = no editor, e.g. a Short's cover)
     let remake: () -> Void
     @State private var copied: String?
     @State private var showText = false
+    @State private var studioItem: StudioSheetItem?
 
     /// The parts of the description file (TITLE / DESCRIPTION / TAGS / HASHTAGS).
     func part(_ name: String) -> String {
@@ -42,6 +44,10 @@ struct YouTubeFilesRow: View {
                 Label("For YouTube", systemImage: "play.rectangle.fill").font(.headline)
                 if busy { ProgressView().controlSize(.small); Text("Writing…").font(.callout).foregroundStyle(.secondary) }
                 Spacer()
+                if let studio {
+                    Button { if let src = studio() { studioItem = StudioSheetItem(source: src) } } label: { Label("Design the thumbnail", systemImage: "paintbrush.pointed") }.buttonStyle(.borderedProminent)
+                        .help("Opens the thumbnail designer: a big live preview where you can drag the words, logo and picture anywhere, pick a look, and try fonts, colours and light. Works even before the thumbnail has been made, and every change can be undone.")
+                }
                 if let text {
                     Button { showText.toggle() } label: { Label("Thumbnail text", systemImage: "textformat") }.disabled(files == nil)
                         .help("Choose exactly what is written on the thumbnail: the title, the badge and the line under the title — each on or off, in your own words or the app's.")
@@ -72,6 +78,7 @@ struct YouTubeFilesRow: View {
         }
         .padding(12).frame(maxWidth: 900, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+        .sheet(item: $studioItem) { item in ThumbnailStudio(source: item.source) }
     }
 }
 
@@ -98,3 +105,6 @@ struct ThumbnailTextEditor: View {
         }.help(help)
     }
 }
+
+/// Lets a sheet be opened from a thumbnail source.
+struct StudioSheetItem: Identifiable { let id = UUID(); let source: ThumbnailStudioSource }

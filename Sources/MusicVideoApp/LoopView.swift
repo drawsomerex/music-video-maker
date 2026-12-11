@@ -786,7 +786,7 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                 YouTubeFilesRow(files: p.thumbnail.flatMap { t in p.listing.map { (URL(fileURLWithPath: t), URL(fileURLWithPath: $0)) } }.flatMap { FileManager.default.fileExists(atPath: $0.0.path) ? $0 : nil },
                                 busy: model.loopJob?.title.hasPrefix("Writing the YouTube") == true,
                                 text: Binding(get: { p.thumbText }, set: { model.setLoopThumbText($0) }),
-                                auto: { let a = LoopVideo.thumbAuto(p); return (a.title, a.badge, a.line) }(), revision: model.thumbRevision) { model.loopMakeYouTube() }
+                                auto: { let a = LoopVideo.thumbAuto(p); return (a.title, a.badge, a.line) }(), revision: model.thumbRevision, studio: { model.loopThumbStudio() }) { model.loopMakeYouTube() }
                     .disabled(working && model.loopJob?.title.hasPrefix("Writing the YouTube") != true)
                 }
             }

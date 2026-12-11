@@ -114,7 +114,7 @@ struct NewExportStage: View {
     var youtube: some View {
         YouTubeFilesRow(files: model.lyricYouTubeFiles, busy: model.youtubeBusy,
                         text: Binding(get: { model.plan?.thumbText ?? ThumbnailText() }, set: { model.setLyricThumbText($0) }),
-                        auto: model.plan.map { model.lyricThumbAuto($0) } ?? ("", nil, nil), revision: model.thumbRevision) { model.remakeYouTubeFiles() }
+                        auto: model.plan.map { model.lyricThumbAuto($0) } ?? ("", nil, nil), revision: model.thumbRevision, studio: { model.lyricThumbStudio() }) { model.remakeYouTubeFiles() }
     }
 
     // MARK: footer

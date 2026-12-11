@@ -198,6 +198,8 @@ public enum ThumbFonts {
         Face(id: "elegant", name: "Elegant", heavy: "Didot-Bold", regular: "Didot", design: nil),
     ]
     public static func name(_ id: String) -> String { all.first { $0.id == id }?.name ?? "Rounded" }
+    /// The font for a picker button that shows the name in its own typeface.
+    public static func preview(_ id: String, size: CGFloat) -> NSFont { font(id, size: size, weight: .bold) }
     static func font(_ id: String, size: CGFloat, weight: NSFont.Weight) -> NSFont {
         guard let f = all.first(where: { $0.id == id }) else { return roundedFont(size: size, weight: weight) }
         if let d = f.design { return d == .serif ? serifFont(size: size, weight: weight) : roundedFont(size: size, weight: weight) }

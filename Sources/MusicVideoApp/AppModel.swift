@@ -1216,7 +1216,7 @@ final class AppModel: ObservableObject {
         let cfg = config
         let listing = await YouTubeKit.lyricListing(p, config: cfg)
         let t = lyricThumbWords(p)
-        if let f = try? YouTubeKit.writeFiles(beside: video, picture: pic, thumbTitle: t.title, badge: t.badge, line: t.line, listing: listing) { youtubeFiles = f; thumbRevision += 1 }
+        if let f = try? YouTubeKit.writeFiles(beside: video, picture: pic, thumbTitle: t.title, badge: t.badge, line: t.line, listing: listing, design: ThumbnailLooks.effective(p.thumbDesign), assetsDir: w) { youtubeFiles = f; thumbRevision += 1 }
     }
     /// The music video's automatic thumbnail words: the song title, "Lyric video", and the subtitle (if any).
     func lyricThumbAuto(_ p: Plan) -> (title: String, badge: String?, line: String?) {
@@ -1238,15 +1238,34 @@ final class AppModel: ObservableObject {
     func setLyricThumbText(_ t: ThumbnailText) {
         guard plan != nil else { return }
         plan?.thumbText = t; persist()
+        redrawLyricThumbnailSoon()
+    }
+    /// Saves the thumbnail editor's design (and words) with the music video and draws the thumbnail again.
+    func setLyricThumbDesign(_ d: ThumbnailDesign?, text t: ThumbnailText) {
+        guard plan != nil else { return }
+        plan?.thumbDesign = d; plan?.thumbText = t; persist()
+        redrawLyricThumbnailSoon()
+    }
+    func redrawLyricThumbnailSoon() {
         thumbRedrawTask?.cancel()
         thumbRedrawTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled, let self, let p = self.plan, let w = self.workDir, let f = self.lyricYouTubeFiles,
                   let pic = (p.intro.selectedCandidate?.fullFile ?? p.sections.lazy.compactMap { $0.selectedCandidate?.fullFile }.first).map({ w.appendingPathComponent($0) }) else { return }
             let words = self.lyricThumbWords(p)
-            try? YouTubeKit.thumbnail(picture: pic, title: words.title, badge: words.badge, line: words.line, output: f.thumbnail)
+            try? YouTubeKit.thumbnail(picture: pic, title: words.title, badge: words.badge, line: words.line, output: f.thumbnail, design: ThumbnailLooks.effective(p.thumbDesign), assetsDir: w)
             self.thumbRevision += 1
         }
+    }
+    /// What the thumbnail editor needs to know about this music video (works before any thumbnail file exists).
+    func lyricThumbStudio() -> ThumbnailStudioSource? {
+        guard let p = plan, let w = workDir else { return nil }
+        var pics: [ThumbPicture] = [], seen = Set<String>()
+        func add(_ label: String, _ s: PhotoSection) { if let f = s.selectedCandidate?.fullFile, seen.insert(f).inserted { pics.append(ThumbPicture(id: f, label: label, url: w.appendingPathComponent(f))) } }
+        add("Title picture", p.intro)
+        for (i, s) in p.sections.enumerated() { add("Picture \(i + 1)", s) }
+        let auto = pics.first.map { w.appendingPathComponent($0.id) }
+        return ThumbnailStudioSource(pictures: pics, defaultPicture: auto, auto: lyricThumbAuto(p), text: p.thumbText, design: p.thumbDesign, projectDir: w) { [weak self] d, t in self?.setLyricThumbDesign(d, text: t) }
     }
     /// Where a Short's video is saved.
     func shortVideoURL(_ c: ShortClip) -> URL? { guard let p = plan, let w = workDir else { return nil }; return Pipeline.shortURL(plan: p, work: w, name: c.name, config: config) }

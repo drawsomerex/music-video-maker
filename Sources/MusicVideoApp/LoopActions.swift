@@ -447,6 +447,14 @@ extension AppModel {
     /// Changes what the looping video's thumbnail says and draws it again a moment later.
     func setLoopThumbText(_ t: ThumbnailText) {
         editLoop { $0.thumbText = t }
+        redrawLoopThumbnailSoon()
+    }
+    /// Saves the thumbnail editor's design (and words) with the looping video and draws the thumbnail again.
+    func setLoopThumbDesign(_ d: ThumbnailDesign?, text t: ThumbnailText) {
+        editLoop { $0.thumbDesign = d; $0.thumbText = t }
+        redrawLoopThumbnailSoon()
+    }
+    func redrawLoopThumbnailSoon() {
         thumbRedrawTask?.cancel()
         thumbRedrawTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
@@ -454,6 +462,14 @@ extension AppModel {
             try? LoopVideo.redrawThumbnail(p, dir: d)
             self.thumbRevision += 1
         }
+    }
+    /// What the thumbnail editor needs to know about this looping video (works before any thumbnail file exists).
+    func loopThumbStudio() -> ThumbnailStudioSource? {
+        guard let p = loopProject, let d = loopDir else { return nil }
+        let a = LoopVideo.thumbAuto(p)
+        let pics = p.pictures.suffix(24).enumerated().map { i, f in ThumbPicture(id: f, label: "Picture \(i + 1)", url: d.appendingPathComponent(f)) }.filter { FileManager.default.fileExists(atPath: $0.url.path) }
+        return ThumbnailStudioSource(pictures: pics, defaultPicture: LoopVideo.thumbnailSourceFile(p, dir: d), auto: (a.title, a.badge, a.line), text: p.thumbText, design: p.thumbDesign, projectDir: d,
+                                     clip: p.clip.map { d.appendingPathComponent($0) }) { [weak self] des, t in self?.setLoopThumbDesign(des, text: t) }
     }
     /// A short preview of the long video, with sound: the start, a song change, or the end. Plays as soon as it is made.
     enum PreviewPart { case start, change, end }

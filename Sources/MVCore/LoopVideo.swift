@@ -939,9 +939,21 @@ public enum LoopVideo {
         try? ensureAnalysis(&p, dir: dir)
         let listing = await YouTubeKit.loopListing(p, plan: plan(p), config: config)
         let t = thumbWords(p)
-        let f = try YouTubeKit.writeFiles(beside: video, picture: pic, thumbTitle: t.title, badge: t.badge, line: t.line, listing: listing, design: p.thumbDesign, assetsDir: dir)
+        let f = try YouTubeKit.writeFiles(beside: video, picture: pic, thumbTitle: t.title, badge: t.badge, line: t.line, listing: listing, design: ThumbnailLooks.effective(p.thumbDesign), assetsDir: dir)
         p.thumbnail = f.thumbnail.path; p.listing = f.description.path
         try saveMediaResult(p, startedFrom: taskBase, dir: dir)
+    }
+
+    /// The picture the thumbnail is made from when you have not chosen another: the loop's picture, else the clip's first frame (kept as thumbnail-source.jpg).
+    public static func thumbnailSourceFile(_ p: LoopProject, dir: URL) -> URL? {
+        if let pic = p.picture { let u = dir.appendingPathComponent(pic); if FileManager.default.fileExists(atPath: u.path) { return u } }
+        let src = dir.appendingPathComponent("thumbnail-source.jpg")
+        if FileManager.default.fileExists(atPath: src.path) { return src }
+        guard let c = p.clip else { return nil }
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: dir.appendingPathComponent(c))); g.appliesPreferredTrackTransform = true
+        guard let img = try? g.copyCGImage(at: .zero, actualTime: nil), let dest = CGImageDestinationCreateWithURL(src as CFURL, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? src : nil
     }
 
     /// The automatic words for the thumbnail: the video's title, its length ("8 HOURS", "FULL ALBUM") and "Study · Focus · Relax".
@@ -956,7 +968,7 @@ public enum LoopVideo {
         guard let path = p.thumbnail else { return }
         let pic = p.picture.map { dir.appendingPathComponent($0) } ?? dir.appendingPathComponent("thumbnail-source.jpg")
         let t = thumbWords(p)
-        try YouTubeKit.thumbnail(picture: pic, title: t.title, badge: t.badge, line: t.line, output: URL(fileURLWithPath: path), design: p.thumbDesign, assetsDir: dir)
+        try YouTubeKit.thumbnail(picture: pic, title: t.title, badge: t.badge, line: t.line, output: URL(fileURLWithPath: path), design: ThumbnailLooks.effective(p.thumbDesign), assetsDir: dir)
     }
 
     // MARK: making the long video

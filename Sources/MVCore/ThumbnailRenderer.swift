@@ -51,11 +51,12 @@ public enum ThumbnailRenderer {
     }
 
     // MARK: resolved text style
-    struct RText {
-        var font = "rounded", size = 1.0, color = "#FFFFFF", look = "shadow", strength = 1.0, effect = "#000000", align = "auto"
-        var caps = false, backing: String? = nil, opacity = 1.0, dx = 0.0, dy = 0.0
+    /// How a piece of text really looks once the normal choices have been filled in (what the editor's controls show).
+    public struct RText {
+        public var font = "rounded", size = 1.0, color = "#FFFFFF", look = "shadow", strength = 1.0, effect = "#000000", align = "auto"
+        public var caps = false, backing: String? = nil, opacity = 1.0, dx = 0.0, dy = 0.0
     }
-    static func resolve(_ s: ThumbTextStyle, role: String) -> RText {
+    public static func resolve(_ s: ThumbTextStyle, role: String) -> RText {
         var r = RText()
         switch role {
         case "badge": r.color = "#141414"; r.look = "plain"; r.caps = true; r.backing = "#FFD633"
