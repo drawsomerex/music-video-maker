@@ -24,8 +24,14 @@ public enum ReportSender {
             let (d, resp) = try await OpenRouterRetry.data(for: req, session: session, retrying: [], networkRetries: 2, networkWait: networkWait)
             switch (resp as? HTTPURLResponse)?.statusCode ?? 0 {
             case 200:
-                let ok = ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any])?["ok"] as? Bool
-                return ok == true ? .sent : .failed
+                // Google Apps Script always answers 200 and puts the reason inside the reply, so read it from there.
+                let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+                if obj?["ok"] as? Bool == true { return .sent }
+                switch obj?["error"] as? String {
+                case "too-many": return .tooMany
+                case "too-big", "empty", "not-json": return .refused
+                default: return .failed
+                }
             case 429: return .tooMany
             case 400, 413: return .refused
             default: return .failed
