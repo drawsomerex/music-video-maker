@@ -41,7 +41,7 @@ function checkReport(raw) {
 function clean(value, max) {
   if (value === undefined || value === null) return '';
   var s = String(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
-  s = s.replace(new RegExp('[\\u2028\\u2029]', 'g'), '\n');
+  s = s.replace(new RegExp('[' + String.fromCharCode(0x2028) + String.fromCharCode(0x2029) + ']', 'g'), '\n');
   return s.length > max ? s.substring(0, max) : s;
 }
 
