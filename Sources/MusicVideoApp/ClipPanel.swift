@@ -106,6 +106,7 @@ struct ClipPanel: View {
                 .help("Sharp requests 2K from HeyGen. Quality affects the next order, not clips already made.")
             Toggle("Repeat the clip until this section ends", isOn: Binding(get: { sec.repeatClips }, set: { on in model.setClipOptions(section: section, seconds: sec.clipOptions.seconds, sharp: sec.clipOptions.sharp, repeatClip: on) }))
                 .disabled(sec.clips.count > 1 || job != nil).help("Blends the end into the beginning. The overlap makes each repeat shorter than the source range.")
+            SharpenClipsRow(isOn: Binding(get: { model.plan?.sharpenClips ?? true }, set: { v in model.editSong { $0.sharpenClips = v } }), disabled: job != nil)
             if sec.clipOptions.seconds == 3 { Text(sec.clipOptions.durationExplanation).font(.callout).foregroundStyle(.secondary) }
         }
     }

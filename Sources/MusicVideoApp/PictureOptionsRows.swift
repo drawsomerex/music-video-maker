@@ -42,6 +42,7 @@ struct ReferenceRows: View {
                 VStack(alignment: .leading, spacing: 4) { qualityPicker(q); brightnessPicker(b) }
             }
             .disabled(disabled)
+            UpscaleModelRow()
         }
     }
     func qualityPicker(_ q: Binding<PictureQuality>) -> some View {

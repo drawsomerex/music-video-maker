@@ -12,7 +12,10 @@ public enum SuperRes {
     // CIContext owns expensive GPU resources and is safe to reuse for image work.
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
-    /// True when this Mac can enlarge pictures.
+    /// True when this Mac can enlarge pictures right now (supported AND Apple's model is downloaded).
+    public static var usable: Bool { available && UpscaleModelManager.shared.isReady }
+
+    /// True when this Mac supports enlarging pictures (the model may still need downloading).
     public static var available: Bool {
         if #available(macOS 26.0, *) { return VTSuperResolutionScalerConfiguration.isSupported && VTSuperResolutionScalerConfiguration.supportedScaleFactors.contains(4) }
         return false
@@ -38,10 +41,9 @@ public enum SuperRes {
         let w = img.width, h = img.height
         guard let cfg = VTSuperResolutionScalerConfiguration(frameWidth: w, frameHeight: h, scaleFactor: 4, inputType: .image, usePrecomputedFlow: false,
                                                              qualityPrioritization: .normal, revision: VTSuperResolutionScalerConfiguration.defaultRevision) else { return nil }
-        if cfg.configurationModelStatus != .ready {           // the first time: Apple's model is downloaded once
-            let ok: Bool = await withCheckedContinuation { k in cfg.downloadConfigurationModel { e in k.resume(returning: e == nil) } }
-            guard ok, cfg.configurationModelStatus == .ready else { return nil }
-        }
+        // Apple's model is downloaded on purpose, with a visible progress bar (UpscaleModelManager); never silently in the middle of drawing.
+        // Not there yet: the picture is simply used as drawn.
+        guard cfg.configurationModelStatus == .ready else { return nil }
         let proc = VTFrameProcessor()
         do { try proc.startSession(configuration: cfg) } catch { return nil }
         defer { proc.endSession() }

@@ -29,6 +29,7 @@ struct MusicVideoApp: App {
         WindowGroup("Music Video Maker") {
             Group { if newDesign { NewRootView() } else { RootView() } }
                 .defaultAppStorage(Updater.defaults)
+                .overlay(alignment: .topLeading) { if Updater.env["MV_UPSCALE_DEMO"] != nil { UpscaleDemoPanel() } }
                 .environmentObject(model)
                 .environmentObject(updater)
                 .task {

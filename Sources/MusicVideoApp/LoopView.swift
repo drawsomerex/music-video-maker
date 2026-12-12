@@ -422,6 +422,7 @@ struct LoopView: View {
                     .help("HeyGen makes clips at 768p or 2K (it has no 1080p setting). Prices are HeyGen's list estimates; the actual billed cost is shown afterwards.")
                 Text("Either way the long video is 1080p. Standard is made at 768p and scaled up, so it's a little soft; Sharp is made at 2K and scaled down, so it has full 1080p detail.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                SharpenClipsRow(isOn: bind(\.sharpenClips), disabled: working)
                 ClipFirstFrameView(file: model.loopFile(p.picture), sharp: p.sharpClip)
                 }
                 HStack(alignment: .top, spacing: 14) {

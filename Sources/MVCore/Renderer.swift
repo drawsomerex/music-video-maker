@@ -24,6 +24,11 @@ public final class FrameComposer: @unchecked Sendable {
     let D: Double
     let fadeIn: Double, fadeOut: Double
     public let totalDuration: Double
+    /// "Sharpening video clips…" when this video has clips that are enlarged picture by picture as it is made (empty = none), for the progress line.
+    public var sharpenNote: String { scenes.compactMap { sc -> String? in
+        let all = ([sc.video].compactMap { $0 }) + sc.clipTrack.map { $0.source }
+        return all.map { $0.upscalePath.sentence }.first { !$0.isEmpty }
+    }.first ?? "" }
     private var loopFirstImage: CGImage?
     private let loopLock = NSLock()
 
@@ -50,6 +55,7 @@ public final class FrameComposer: @unchecked Sendable {
         // Calm motion never zooms past ~1.45×, so it needs far fewer pixels (and megabytes) than punchy.
         let maxPx = settings.vertical ? Int(Double(settings.height) * (dyn && !style.calm ? 1.7 : 1.45) * 16.0 / 9.0) : Int(Double(settings.width) * 1.85)
         let all = hasIntro ? [plan.intro] + plan.sections : plan.sections
+        let sharpenFor: Int? = plan.sharpenClips ? ClipUpscale.targetLong(renderWidth: settings.width, renderHeight: settings.height) : nil
         // Pictures are decoded lazily (when their section starts) and released afterwards; see `releaseImages`.
         let boxes: [ImageBox?] = all.map { s in s.selectedCandidate?.fullFile.map { ImageBox(url: work.appendingPathComponent($0), maxPixel: maxPx) } }
         var sc: [PhotoScene] = []
@@ -68,13 +74,13 @@ public final class FrameComposer: @unchecked Sendable {
             var tailFocal: [CGPoint] = []
             if sec.useClips && !sec.clips.isEmpty {
                 if sec.repeatClips && sec.clips.count == 1, let c1 = sec.clips.first {
-                    repeatSource = VideoClipSource(url: work.appendingPathComponent(c1.file), maxPixel: maxPx, start: c1.trimStart, end: c1.trimEnd)
+                    repeatSource = VideoClipSource(url: work.appendingPathComponent(c1.file), maxPixel: maxPx, start: c1.trimStart, end: c1.trimEnd, sharpenFor: sharpenFor)
                 } else {
-                    segs = sec.clips.map { ClipSegment(source: VideoClipSource(url: work.appendingPathComponent($0.file), maxPixel: maxPx, start: $0.trimStart, end: $0.trimEnd), offset: $0.offset, seconds: $0.playSeconds) }
+                    segs = sec.clips.map { ClipSegment(source: VideoClipSource(url: work.appendingPathComponent($0.file), maxPixel: maxPx, start: $0.trimStart, end: $0.trimEnd, sharpenFor: sharpenFor), offset: $0.offset, seconds: $0.playSeconds) }
                     if let l = sec.clips.last, l.trimEnd == nil, let ax = l.focalAX, let ay = l.focalAY, let bx = l.focalBX, let by = l.focalBY { tailFocal = [CGPoint(x: ax, y: ay), CGPoint(x: bx, y: by)] }
                 }
             } else if let c, let vf = c.videoFile {
-                let src = VideoClipSource(url: work.appendingPathComponent(vf), maxPixel: maxPx, start: c.videoStart, end: c.videoEnd)
+                let src = VideoClipSource(url: work.appendingPathComponent(vf), maxPixel: maxPx, start: c.videoStart, end: c.videoEnd, sharpenFor: sharpenFor)
                 if c.videoRepeat { repeatSource = src } else { segs = [ClipSegment(source: src, offset: 0, seconds: src.playSeconds)] }
             }
             let hasTail = !segs.isEmpty
@@ -279,6 +285,8 @@ public enum VideoRenderer {
         let composer = FrameComposer(plan: plan, work: work, settings: settings, short: short, beats: beats)
         let W = settings.width, H = settings.height, fps = settings.fps
         let total = Int(ceil(composer.totalDuration * Double(fps)))
+        let sharpen = composer.sharpenNote
+        if !sharpen.isEmpty { progress?(sharpen + "…", 0) }
 
         try? FileManager.default.removeItem(at: output)
         let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
@@ -379,7 +387,7 @@ public enum VideoRenderer {
                     if written % max(1, workers()) == 0 || written == total {
                         let done = Double(written) / Double(total)
                         let el = Date().timeIntervalSince(startTime)
-                        progress?("Rendering video (\(String(format: "%.1f", Double(written) / max(el, 0.01))) fps)", done)
+                        progress?("Rendering video (\(String(format: "%.1f", Double(written) / max(el, 0.01))) fps)" + (sharpen.isEmpty ? "" : " · " + sharpen), done)
                     }
                     continue
                 }

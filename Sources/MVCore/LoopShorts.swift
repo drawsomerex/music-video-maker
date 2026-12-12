@@ -136,7 +136,7 @@ extension LoopVideo {
             let name = String(format: "%02d ", k + 1) + label.replacingOccurrences(of: "/", with: "-")
             let out = folder.appendingPathComponent(name + ".mp4")
             try await renderShort(song: song, window: win, clip: dir.appendingPathComponent(clip), trim: p.trims[clip] ?? ClipTrim(),
-                                  title: p.shortOptions.title(song: label), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: out, options: p.shortOptions, framing: p.shortOptions.framing[clip] ?? ShortFraming())
+                                  title: p.shortOptions.title(song: label), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: out, options: p.shortOptions, framing: p.shortOptions.framing[clip] ?? ShortFraming(), sharpen: p.sharpenClips)
             try shortListing(p, track: k).write(to: folder.appendingPathComponent(name + " – YouTube.txt"), atomically: true, encoding: .utf8)
             made.append(out)
         }
@@ -172,7 +172,7 @@ extension LoopVideo {
     }
 
     /// One upright Short: full-screen crop or whole-scene fit, optional independent text, and the song stretch with fades.
-    static func renderShort(song: URL, window: (start: Double, length: Double), clip: URL, trim: ClipTrim, title: String, subtitle: String, output: URL, options: LoopShortOptions = LoopShortOptions(), framing: ShortFraming = ShortFraming(), W: Int = 1080, H: Int = 1920) async throws {
+    static func renderShort(song: URL, window: (start: Double, length: Double), clip: URL, trim: ClipTrim, title: String, subtitle: String, output: URL, options: LoopShortOptions = LoopShortOptions(), framing: ShortFraming = ShortFraming(), W: Int = 1080, H: Int = 1920, sharpen: Bool = true) async throws {
         let fgH = Int(Double(H) * 608 / 1920)
         let asset = AVURLAsset(url: clip)
         let track = try await asset.loadTracks(withMediaType: .video).first
@@ -181,7 +181,7 @@ extension LoopVideo {
         let upright = natural.applying(transform)
         let source = CGSize(width: max(1, abs(upright.width)), height: max(1, abs(upright.height)))
         let crop = LoopShortOptions.crop(source: source, canvas: CGSize(width: W, height: H), framing: framing)
-        let painter = LoopPainter(clip: clip, W: options.fillScreen ? Int(crop.width.rounded()) : W, H: options.fillScreen ? Int(crop.height.rounded()) : fgH, title: nil, trim: trim)
+        let painter = LoopPainter(clip: clip, W: options.fillScreen ? Int(crop.width.rounded()) : W, H: options.fillScreen ? Int(crop.height.rounded()) : fgH, title: nil, trim: trim, sharpen: sharpen)
         let period = max(fps, Int((painter.period * Double(fps)).rounded()))
         let para = NSMutableParagraphStyle(); para.alignment = .center
         let titleImg = title.isEmpty ? nil : renderTextImage(NSAttributedString(string: title, attributes: [.font: serifFont(size: CGFloat(W) * 84 / 1080, weight: .semibold), .foregroundColor: NSColor.white, .paragraphStyle: para]),
