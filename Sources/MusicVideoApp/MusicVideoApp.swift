@@ -79,7 +79,6 @@ struct MusicVideoApp: App {
                     Button("OK", role: .cancel) {}
                     if model.errorAdvice?.action == .addKey { Button("Add the OpenRouter key…") { model.showOpenRouterKeySheet = true } }
                     if model.errorAdvice?.action == .addCredit { Button("Add credit…") { if let u = URL(string: "https://openrouter.ai/settings/credits") { NSWorkspace.shared.open(u) } } }
-                    Button("Report this problem") { model.reportPrefill = "I saw this message: " + (model.errorMessage ?? "") + "\n\nI was trying to: "; model.showReport = true }
                 } message: { Text((model.errorMessage ?? "") + (model.errorAdvice.map { "\n\n" + $0.text } ?? "")) }
         }
         .commands {
@@ -100,7 +99,6 @@ struct MusicVideoApp: App {
             CommandGroup(replacing: .help) {
                 Button("Help & Questions…") { model.helpScreen = model.screenName; model.showHelp = true }.keyboardShortcut("?", modifiers: .command)
                 Button("Quick Guide") { model.showGuide = true }
-                Button("Report a Problem…") { model.showReport = true }
                 Divider()
                 Button(updater.available.map { "Update to Version \($0.version)…" } ?? "Check for Updates…") {
                     if updater.available != nil { updater.showAvailable = true } else { Task { await updater.check(silent: false) } }

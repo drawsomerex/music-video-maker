@@ -225,12 +225,6 @@ public enum HelpGuide {
         The camera does not move while the clip plays; your camera choice applies to the held last picture after it. The thumbnail in the list is a still frame from it. "Choose a different file" or "Remove" puts back a picture. Clips work in the full video, in Shorts and in the preview. Widescreen clips (16:9) look best.
         Clips are copied into the song's folder, so the original can be moved or deleted afterwards.
         """),
-        HelpSection(id: "reportBug", title: "Reporting a problem", keywords: "bug report problem error broken not working tell author feedback help contact send email", body: """
-        To tell the author about something that does not work, press "Help" ▸ "Report a Problem…" in the menu bar, or the "Report a problem" button in the Help window, or "Report this problem" on an error message.
-        Write what you pressed and what happened, then press "Send report". You do not need an account or a password. Only your text and the app version, macOS version and Mac type are sent (you can switch that off). Your songs, lyrics, files and keys are never sent.
-        The report goes by email to the author, who will read it. If the internet connection is off, the window says so: check it and press "Send report" again.
-        If sending is not set up in your copy of the app, "Copy my report" lets you paste it into an email or message.
-        """),
         HelpSection(id: "pictureLook", title: "Bright pictures", keywords: "bright dark gloomy light colours colourful lighting mood sunny cheerful night", body: """
         Bright is the default. Your chosen Brightness rule takes priority over conflicting general style wording; the scene should remain readable in the selected mood.
         Brightness offers Bright, Natural, Moody and Dark in both workflows. Your description and picture style also influence the mood.
