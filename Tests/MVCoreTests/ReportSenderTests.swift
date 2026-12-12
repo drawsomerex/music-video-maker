@@ -45,6 +45,9 @@ final class ReportSenderTests: XCTestCase {
         reset(); Stub.status = 400; r = await ReportSender.send(["text": "x"], to: url, session: session()); XCTAssertEqual(r, .refused)
         reset(); Stub.status = 502; r = await ReportSender.send(["text": "x"], to: url, session: session()); XCTAssertEqual(r, .failed)
         reset(); Stub.body = #"{"ok":false}"#; r = await ReportSender.send(["text": "x"], to: url, session: session()); XCTAssertEqual(r, .failed, "a 200 that is not ok is not a success")
+        reset(); Stub.body = #"{"ok":false,"error":"too-many"}"#; r = await ReportSender.send(["text": "x"], to: url, session: session()); XCTAssertEqual(r, .tooMany, "Google Apps Script reports limits inside a 200 reply")
+        reset(); Stub.body = #"{"ok":false,"error":"too-big"}"#; r = await ReportSender.send(["text": "x"], to: url, session: session()); XCTAssertEqual(r, .refused)
+        reset(); Stub.body = #"{"ok":false,"error":"server"}"#; r = await ReportSender.send(["text": "x"], to: url, session: session()); XCTAssertEqual(r, .failed)
         r = await ReportSender.send(["text": "x"], to: nil, session: session()); XCTAssertEqual(r, .notSetUp)
         for o: ReportSender.Outcome in [.notSetUp, .offline, .tooMany, .refused, .failed] { XCTAssertFalse((ReportSender.message(for: o) ?? "").isEmpty) }
         XCTAssertNil(ReportSender.message(for: .sent))
