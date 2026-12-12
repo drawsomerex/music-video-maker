@@ -4,6 +4,11 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+- Looping videos: **ghosts at the join fixed.** Where a clip repeats, a bird or animal that moves used to show twice, see-through, for seconds. The app now looks for a moving subject near the join (Apple Vision plus a comparison of the pictures either side), keeps it out of the slow "drifting clouds" blend and gives it its own very short blend, so it no longer looks see-through. Clouds and water are blended exactly as before, and a loop with no moving subject is drawn exactly as before. The same blend is used by the loop preview, the long video, the scene changes and the Shorts, so what you preview is what you get.
+- Looping videos: the best-loop search now prefers a join where a moving subject is out of the way or still, and no longer lengthens the blend for a bad join when the cause is a moving subject.
+- Looping videos: the loop clip card (both designs) says in plain words when something that moves may show twice, with one-click fixes ("Hard cut at the join", "Shorter blend", "Find a better join") and a new "Fix the join" section: a Blend length choice, "Leave out bad seconds" (a slider over the clip with start and stop marks), and "Play the join" (a short video of just the join).
+- Looping videos: new clips are asked for one subject only (no duplicates, ghosted or doubled heads, wings or limbs, no trails) and for a flying or travelling subject to stay in place.
+- Under the hood: new per-clip numbers (the subject's squares, ghost risk) are kept with the loop's part and are always finite; projects made before open as they were.
 
 ## [2.0.16] - 2026-12-12
 - Report a problem is hidden for now (menu, Help window and error message buttons) until the report address is set up. Nothing is sent anywhere.
