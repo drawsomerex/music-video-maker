@@ -65,4 +65,18 @@ final class LoopClipPromptTests: XCTestCase {
         XCTAssertFalse(on.contains("billow"))
         XCTAssertTrue(on.contains("the cabin, the clouds and the pines stay still"))
     }
+
+    /// The ghost rules: one subject, no copies or doubled parts, and a travelling subject stays in place (the existing wording stays).
+    func testOneSubjectNoGhostsAndTravellersStayInPlace() {
+        for stillClouds in [false, true] {
+            let p = LoopVideo.clipPrompt(scene: "a bird on a rock by the sea", motion: "the bird flaps its wings", stillClouds: stillClouds)
+            XCTAssertTrue(p.contains("One subject only"))
+            XCTAssertTrue(p.contains("no duplicates, no ghosted or doubled copies, no double heads, wings or limbs"))
+            XCTAssertTrue(p.contains("no reflection that turns into an object"))
+            XCTAssertTrue(p.contains("no motion trails"))
+            XCTAssertTrue(p.contains("stays in place (it hovers, perches, shifts its weight or flaps where it is) and never crosses the picture"))
+            XCTAssertTrue(p.contains("People and animals only move a little in place."), "the existing wording stays")
+            XCTAssertTrue(p.contains("nothing entering or leaving the frame"))
+        }
+    }
 }

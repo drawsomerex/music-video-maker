@@ -81,7 +81,33 @@ public enum ShotType: String, Codable, CaseIterable, Sendable {
 /// The part of a clip that loops (seconds into the clip; end nil = to the end).
 public struct ClipTrim: Codable, Equatable { public var start = 0.0; public var end: Double? = nil; public var blend: Double? = nil      // blend: the dissolve from the end back to the start (nil = 1.6 s)
     public var clean: [Double]? = nil          // the usable part of the clip [start, end] when it flips, cuts or turns the other way (nil = all of it); the slow dissolve stays inside it
-    public init(start: Double = 0, end: Double? = nil, blend: Double? = nil, clean: [Double]? = nil) { self.start = start; self.end = end; self.blend = blend; self.clean = clean } }
+    /// A moving animal or object near the join, found by the ghost check: its squares (48 × 27, 0 or 255 each) as base64. nil = not checked yet or none found.
+    public var subject: String? = nil
+    public var ghostRisk: Double? = nil        // 0…1: how much that subject would show twice with the plain dissolve (nil = not checked yet)
+    public var ghostLeft: Double? = nil        // 0…1: how much of it still shows twice with the subject-aware blend
+    public var hardCut: Bool? = nil            // jump from the end straight to the start (no dissolve at all)
+    public init(start: Double = 0, end: Double? = nil, blend: Double? = nil, clean: [Double]? = nil, hardCut: Bool? = nil) { self.start = start; self.end = end; self.blend = blend; self.clean = clean; self.hardCut = hardCut }
+    // Written by hand: older projects lack the newer keys, and a number that is not finite (NaN) can never be written to the project file.
+    enum CodingKeys: String, CodingKey { case start, end, blend, clean, subject, ghostRisk, ghostLeft, hardCut }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        start = (try c.decodeIfPresent(Double.self, forKey: .start)) ?? 0
+        end = try c.decodeIfPresent(Double.self, forKey: .end); blend = try c.decodeIfPresent(Double.self, forKey: .blend)
+        clean = try c.decodeIfPresent([Double].self, forKey: .clean)
+        subject = try? c.decodeIfPresent(String.self, forKey: .subject)
+        ghostRisk = try? c.decodeIfPresent(Double.self, forKey: .ghostRisk); ghostLeft = try? c.decodeIfPresent(Double.self, forKey: .ghostLeft)
+        hardCut = try? c.decodeIfPresent(Bool.self, forKey: .hardCut)
+    }
+    public func encode(to e: Encoder) throws {
+        var c = e.container(keyedBy: CodingKeys.self)
+        func fin(_ v: Double?) -> Double? { v.flatMap { $0.isFinite ? $0 : nil } }
+        try c.encode(start.isFinite ? start : 0, forKey: .start)
+        try c.encodeIfPresent(fin(end), forKey: .end); try c.encodeIfPresent(fin(blend), forKey: .blend)
+        try c.encodeIfPresent(clean.map { $0.filter(\.isFinite) }, forKey: .clean)
+        try c.encodeIfPresent(subject, forKey: .subject)
+        try c.encodeIfPresent(fin(ghostRisk), forKey: .ghostRisk); try c.encodeIfPresent(fin(ghostLeft), forKey: .ghostLeft)
+        try c.encodeIfPresent(hardCut, forKey: .hardCut)
+    } }
 
 /// Title cards: none (the default), only the video's title at the beginning, or the video's title and then a card for every song.
 public enum LoopCards: String, Codable, CaseIterable { case none, beginning, everySong
@@ -629,9 +655,9 @@ public enum LoopVideo {
                 "This motion is continuous and steady and repeats in place at the same slow pace for all \(seconds) seconds: nothing starts, builds, peaks or ends, and there are no one-off events (a single splash, a sudden gust). " +
                 (stillClouds ? "The clouds and the sky stay completely still and frozen for the whole clip: no billowing, no drifting, no sliding, no reshaping." : "Clouds keep their places and only billow softly; they never slide across the sky.") + " " +
                 "Anything that turns or flows (a water wheel, a waterfall, a stream) keeps the same direction and speed the whole time and never reverses. " +
-                "People and animals only move a little in place. Everything else stays perfectly still. " +
+                "People and animals only move a little in place. A bird, animal or person that travels or flies stays in place (it hovers, perches, shifts its weight or flaps where it is) and never crosses the picture. Everything else stays perfectly still. " +
                 "The camera stays static and locked from the first second to the last: it never travels, flies, dollies, drifts or moves forward. The last second looks like the first.",
-            "Exclusions: one continuous shot with no visible edit. Static locked camera, no camera movement of any kind: no travelling, no flying, no dolly, no drone, no moving forward, no zoom, no pan, no shake. No cuts, no mirror flip, no change of scene, no morphing, no new objects, nothing entering or leaving the frame, no people or animals appearing, no text, logos or lettering." +
+            "Exclusions: one continuous shot with no visible edit. Static locked camera, no camera movement of any kind: no travelling, no flying, no dolly, no drone, no moving forward, no zoom, no pan, no shake. No cuts, no mirror flip, no change of scene, no morphing, no new objects, nothing entering or leaving the frame, no people or animals appearing, no text, logos or lettering. One subject only: a single bird, animal or person appears once, with no duplicates, no ghosted or doubled copies, no double heads, wings or limbs, and no second image of it, and no reflection that turns into an object; no motion trails and no see-through echoes." +
                 (stillClouds ? " No moving clouds, no drifting sky." : ""),
             "Audio: quiet natural ambience of the scene only. No music, no dialogue.",
         ].joined(separator: "\n")
@@ -754,6 +780,9 @@ public enum LoopVideo {
         return notes.joined(separator: "\n")
     }
 
+    /// A free clip made on this Mac (a camera move or a still): nothing in it moves by itself, so there is nothing to check for ghosts.
+    static func isCameraClip(_ p: LoopProject, _ clip: String) -> Bool { let q = p.versionQualities[clip] ?? ""; return q.hasPrefix("Ken Burns") || q.hasPrefix("Still") }
+
     /// Checks a clip that has not been checked yet (projects made before the check existed). Returns true when something changed.
     @discardableResult
     public static func checkIfNeeded(_ p: inout LoopProject, dir: URL) -> Bool {
@@ -761,6 +790,8 @@ public enum LoopVideo {
         if p.trims[c] == nil { applyCheck(&p, clip: c, dir: dir, turning: false); return true }
         // clips from before the best-loop search: find it, unless you moved the markers yourself
         if p.loopScores[c] == nil, p.clipWarning == nil, p.trims[c] == ClipTrim() { applyBestLoop(&p, clip: c, dir: dir); return true }
+        // loops from before the ghost check (a moving animal or object that shows twice at the join): checked now, once
+        if p.trims[c]?.ghostRisk == nil, p.loopScores[c] != nil, !isCameraClip(p, c) { rateLoop(&p, clip: c, dir: dir); return true }
         // loops rated before the slow dissolve and the colour lock: rated again as they now look (the markers stay where they are)
         if p.loopScores[c] != nil, p.loopDrift[c] == nil { rateLoop(&p, clip: c, dir: dir); return true }
         return false
@@ -855,7 +886,10 @@ public enum LoopVideo {
         let typical = max(0.25, oneSecond.isEmpty ? 1 : oneSecond[oneSecond.count / 2])
         let iMax = min(hi - minGap - blend, lo + Int(4 * fps))                   // the loop starts within the first 4 seconds of the usable part
         guard iMax >= lo else { return nil }
-        func search(_ w: [Float]?) -> (trim: ClipTrim, raw: Float)? {
+        // a moving animal or object anywhere in the clip: differences there count more, so the join falls where it is out of the way or still
+        let subjectW = LoopGhost.subjectWeights(url, from: fr.t[lo], to: fr.t[hi]).map { m in m.map { 1 + 3 * $0 } }
+        func search(_ w0: [Float]?) -> (trim: ClipTrim, raw: Float)? {
+            let w: [Float]? = subjectW == nil ? w0 : (w0 == nil ? subjectW : zip(w0!, subjectW!).map { $0 * $1 })
             var best: (i: Int, j: Int, cost: Float)? = nil
             for i in lo...iMax {
                 for j in (i + minGap)...(hi - blend) {
@@ -873,21 +907,30 @@ public enum LoopVideo {
             raw /= Float(blend / 2 + 1)
             // the more the join differs, the longer (and so softer) the dissolve, as far as the clip allows
             let score = Double(raw / typical)
-            let want = score <= 1.5 ? baseBlend : (score <= 3 ? baseBlend * 1.5 : baseBlend * 2)
+            // a worse join gets a longer, softer dissolve, except with a moving subject: a longer dissolve only makes it show twice for longer
+            let want = subjectW != nil ? baseBlend : (score <= 1.5 ? baseBlend : (score <= 3 ? baseBlend * 1.5 : baseBlend * 2))
             let room = min((clean?.last ?? length) - fr.t[b.j], (fr.t[b.j] - fr.t[b.i]) / 3)
             let blendUsed = max(0.1, min(want, room))
             let start = fr.t[b.i], end = min(length, fr.t[b.j] + blendUsed)
             return (ClipTrim(start: start, end: end >= length - 0.05 ? nil : end, blend: blendUsed, clean: clean), raw)
         }
         guard let first = search(nil) else { return nil }
-        guard let b1 = loopBlend(fr, trim: first.trim) else { return (first.trim, Double(first.raw / typical), 0) }
+        /// The result with the ghost check's answer kept in its trim.
+        func finish(_ trim: ClipTrim, _ score: Double, _ share: Double) -> (trim: ClipTrim, score: Double, share: Double) {
+            var t = trim
+            if let g = LoopGhost.check(url, trim: t) { t.subject = g.subject; t.ghostRisk = g.risk; t.ghostLeft = g.left }
+            // the share and score as the blend now draws it (the subject has left the slow dissolve)
+            if t.subject != nil, let b = loopBlend(fr, trim: t), b.score.isFinite, b.share.isFinite { return (t, b.score, b.share) }
+            return (t, score, share)
+        }
+        guard let b1 = loopBlend(fr, trim: first.trim) else { return finish(first.trim, Double(first.raw / typical), 0) }
         // the parts with the slow dissolve hardly matter at the join: search again, matching the rest
         if b1.share > 0.02 {
             let slow = Float(clipBlend / max(clipBlend, b1.slowSeconds))
             let w = b1.mask.map { 1 - $0 * (1 - slow) }
-            if let second = search(w), let b2 = loopBlend(fr, trim: second.trim), b2.score < b1.score { return (second.trim, b2.score, b2.share) }
+            if let second = search(w), let b2 = loopBlend(fr, trim: second.trim), b2.score < b1.score { return finish(second.trim, b2.score, b2.share) }
         }
-        return (first.trim, b1.score, b1.share)
+        return finish(first.trim, b1.score, b1.share)
     }
 
     /// A score in words: how seamless the loop will look.
@@ -905,6 +948,7 @@ public enum LoopVideo {
 
     /// The rating and the slowly dissolving share for the loop as it is now (after you move the markers, or for loops rated before the slow dissolve).
     public static func rateLoop(_ p: inout LoopProject, clip: String, dir: URL) {
+        if !isCameraClip(p, clip) { LoopGhost.refresh(&p, clip: clip, dir: dir) }          // a moving animal near the join, so it is kept out of the slow dissolve
         guard let b = loopBlend(dir.appendingPathComponent(clip), trim: p.trims[clip] ?? ClipTrim()) else { return }
         // a project must always be savable: a measurement that is not a number (it cannot be written to the project file) is left out
         if b.score.isFinite { p.loopScores[clip] = b.score }
@@ -1065,15 +1109,15 @@ public enum LoopVideo {
             let u = u0 < period / 2 ? u0 : u0 - period                     // time from the loop's start point (negative: just before it comes round)
             func S(_ x: Double) -> Double { let c = min(1, max(0, x)); return c * c * (3 - 2 * c) }
             let quick = u < 0 ? 0 : (u >= fade ? 1 : S(u / fade))
-            guard let b = blend, b.slowSeconds > 0 else {
+            guard let b = blend, b.slowSeconds > 0 || b.subject != nil else {
                 if quick <= 0 { return (picture(late, start + period + u), nil, 0, nil) }
                 if quick >= 1 { return (nil, picture(early, start + u), 1, nil) }
                 return (picture(late, start + period + u), picture(early, start + u), quick, nil)
             }
-            let slow = u <= -b.before ? 0 : (u >= b.after ? 1 : S((u + b.before) / b.slowSeconds))
-            if quick == slow, quick <= 0 { return (picture(late, start + period + u), nil, 0, nil) }
-            if quick == slow, quick >= 1 { return (nil, picture(early, start + u), 1, nil) }
-            var px = b.mask.map { m -> UInt8 in UInt8(max(0, min(255, ((quick + Double(m) * (slow - quick)) * 255).rounded()))) }
+            let a = b.alphas(at: u), slow = a.slow, subjectSame = b.subject == nil || a.subject == quick
+            if quick == slow, subjectSame, quick <= 0 { return (picture(late, start + period + u), nil, 0, nil) }
+            if quick == slow, subjectSame, quick >= 1 { return (nil, picture(early, start + u), 1, nil) }
+            var px = (0..<b.mask.count).map { x -> UInt8 in UInt8(max(0, min(255, (b.alpha(cell: x, at: u) * 255).rounded()))) }
             let map = px.withUnsafeMutableBytes { raw -> CGImage? in
                 guard let data = CFDataCreate(nil, raw.bindMemory(to: UInt8.self).baseAddress, raw.count), let prov = CGDataProvider(data: data) else { return nil }
                 return CGImage(width: LoopBlend.gw, height: LoopBlend.gh, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: LoopBlend.gw, space: CGColorSpaceCreateDeviceGray(),
@@ -1137,11 +1181,24 @@ public enum LoopVideo {
     public static func makePreview(clip: URL, output: URL, trim: ClipTrim = ClipTrim(), width: Int = 1920, height: Int = 1080, sharpen: Bool = true) async throws {
         let painter = LoopPainter(clip: clip, W: width, H: height, title: nil, trim: trim, sharpen: sharpen)
         let frames = Int((painter.period * Double(fps)).rounded())
+        try await writePreview(frames: frames, width: width, height: height, output: output) { painter.draw(loopTime: Double($0) / Double(fps), ctx: $1) }
+    }
+
+    /// Just the join: the last seconds of the loop and the first seconds again, drawn by the same painter as the loop preview, the long video and the
+    /// Shorts, so what you see here is what is made. Smaller than the full preview so it is ready in a few seconds.
+    public static func makeJoinPreview(clip: URL, output: URL, trim: ClipTrim = ClipTrim(), width: Int = 960, height: Int = 540) async throws {
+        let painter = LoopPainter(clip: clip, W: width, H: height, title: nil, trim: trim, sharpen: false)
+        let lead = min(2.5, painter.period / 2 - 0.1), after = min(2.5 + painter.fade, painter.period / 2 - 0.1)
+        let frames = max(2, Int(((lead + after) * Double(fps)).rounded()))
+        try await writePreview(frames: frames, width: width, height: height, output: output) { painter.draw(loopTime: painter.period - lead + Double($0) / Double(fps), ctx: $1) }
+    }
+
+    private static func writePreview(frames: Int, width: Int, height: Int, output: URL, draw: (Int, CGContext) -> Void) async throws {
         let enc = try PieceEncoder(W: width, H: height, bitrate: width >= 1920 ? 10_000_000 : 2_500_000)
         for f in 0..<frames {
             try Task.checkCancellation()
             guard let pb = pixelBuffer(width, height) else { continue }
-            paint(pb) { painter.draw(loopTime: Double(f) / Double(fps), ctx: $0) }
+            paint(pb) { draw(f, $0) }
             enc.encode(pb, index: f, keyframe: f == 0)
         }
         let samples = enc.finishPiece()

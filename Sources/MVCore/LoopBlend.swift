@@ -24,6 +24,31 @@ public struct LoopBlend {
     /// How visible the join is (same scale as the best-loop score: 1 ≈ as close as two neighbouring frames).
     public var score: Double
     public var slowSeconds: Double { before + after }
+    /// A moving animal or object near the join (squares, 0…1, a little wider than the animal), or nil when none was found. It never gets the slow dissolve:
+    /// it has its own very short one (`subjectFade`), so it does not show twice, see-through, for seconds.
+    public var subject: [Float]? = nil
+    public static let subjectFade = 0.25
+    /// The normal dissolve's length, so the blend can say how every square is drawn at any moment (the painter and the ghost check use the same numbers).
+    public var fade = 0.0
+    public var hardCut = false
+
+    static func smooth(_ x: Double) -> Double { let c = min(1, max(0, x)); return c * c * (3 - 2 * c) }
+    /// How much of the loop's beginning shows at `u` seconds from the loop's start point (negative: just before it comes round):
+    /// the normal dissolve, the slow one, and the animal's quick one.
+    public func alphas(at u: Double) -> (quick: Double, slow: Double, subject: Double) {
+        let quick = u < 0 ? 0 : (u >= fade ? 1 : LoopBlend.smooth(u / fade))
+        let slow = slowSeconds > 0 ? (u <= -before ? 0 : (u >= after ? 1 : LoopBlend.smooth((u + before) / slowSeconds))) : quick
+        let sf = hardCut || fade <= 0 ? 0 : min(fade, LoopBlend.subjectFade)
+        let subj = u < 0 ? 0 : (u >= sf ? 1 : LoopBlend.smooth(u / sf))
+        return (quick, slow, subj)
+    }
+    /// The share of the beginning that shows in one square at `u`.
+    public func alpha(cell x: Int, at u: Double) -> Double {
+        let a = alphas(at: u)
+        let base = a.quick + Double(mask[x]) * (a.slow - a.quick)
+        guard let s = subject else { return base }
+        return base + Double(s[x]) * (a.subject - base)
+    }
 }
 
 /// The clip as small colour pictures, 12 a second (red, green, blue for each of the 48 × 27 squares).
@@ -60,7 +85,7 @@ extension LoopVideo {
     /// The loop geometry the painter uses for a trim: start, period and the short dissolve (seconds into the clip).
     public static func loopTimes(_ trim: ClipTrim, length: Double) -> (start: Double, period: Double, fade: Double) {
         let s = max(0, trim.start), seconds = max(0.5, min(trim.end ?? length, length) - s)
-        let f = min(trim.blend ?? clipBlend, seconds / 3)
+        let f = trim.hardCut == true ? 0 : min(trim.blend ?? clipBlend, seconds / 3)
         return (s, max(0.5, seconds - f), f)
     }
 
@@ -108,19 +133,24 @@ extension LoopVideo {
             for x in 0..<G { natural[x] /= steps }
         }
         // drifting parts: the join there differs much more than the part changes by itself; softened so the edges blend
-        let slowFactor = Float(f / max(f, before + after))
+        let slowFactor = f > 0 ? Float(f / max(f, before + after)) : 0          // (a hard cut has no dissolve at all)
         var m0 = (0..<G).map { x -> Float in
             let r = seam[x] / max(natural[x], 1.2)
             let v = min(1, max(0, (r - 1.6) / 1.6)); return v * v * (3 - 2 * v)
         }
-        if before + after < f * 1.3 { m0 = [Float](repeating: 0, count: G) }       // no room for a slower dissolve: keep the normal one everywhere
-        let mask = blur(blur(m0)).map { min(1, $0 * 1.25) }
+        if before + after < f * 1.3 || trim.hardCut == true { m0 = [Float](repeating: 0, count: G) }       // no room for a slower dissolve (or a hard cut): keep the normal one everywhere
+        var mask = blur(blur(m0)).map { min(1, $0 * 1.25) }
+        // an animal or object that moves is never slowly dissolved (that shows it twice, see-through, for seconds): it keeps to its own quick fade
+        let subject = trim.hardCut == true ? nil : LoopGhost.cells(trim.subject).map { LoopGhost.widen($0) }
+        if let sj = subject { for x in 0..<G { mask[x] *= (1 - sj[x]) } }
         let share = Double(mask.reduce(0, +) / Float(G))
         // how visible the join is: the difference left at the join, weighted by how quickly it is dissolved, against the scene's own change
         var shown: Float = 0, total: Float = 0
         for x in 0..<G { shown += seam[x] * ((1 - mask[x]) + mask[x] * slowFactor); total += natural[x] }
         let score = Double(shown / max(total, Float(G) * 0.25))
-        return LoopBlend(mask: mask, before: share > 0.002 ? before : 0, after: share > 0.002 ? after : 0, drift: drift, share: share, score: score)
+        var out = LoopBlend(mask: mask, before: share > 0.002 ? before : 0, after: share > 0.002 ? after : 0, drift: drift, share: share, score: score)
+        out.subject = subject; out.fade = f; out.hardCut = trim.hardCut == true
+        return out
     }
 
     /// The colour lock: the colour drift is spread evenly over the period, so the loop's end and start match. `time` is seconds into the clip.
