@@ -155,4 +155,58 @@ final class CameraRigTests: XCTestCase {
         XCTAssertEqual(s.repeatMode, .roundTrip); XCTAssertEqual(s.seconds, 60); XCTAssertEqual(s.smooth, .soft)
         XCTAssertGreaterThan(CameraRig(s).frame(at: 0.5).zoom, CameraRig(CameraShot.preset(.pushIn, amount: 0)).frame(at: 1).zoom)
     }
+
+    // MARK: stops at exact times
+    func testStopsHappenAtTheirExactSecondsAndHoldForTheirHoldSeconds() {
+        // wide for 0–5 s, push in 5–9 s, hold 9–12 s
+        let keys = [CameraKey(t: 0, zoom: 1.0, holdSeconds: 5, ease: .smooth), CameraKey(t: 9.0 / 12, zoom: 1.6, ease: .smooth), CameraKey(t: 1, zoom: 1.6)]
+        let rig = CameraRig(CameraShot(keys: keys, seconds: 12, repeatMode: .oneWayBlend))
+        func z(_ sec: Double) -> Double { rig.frame(at: sec / 12).zoom }
+        XCTAssertEqual(z(0), 1.0, accuracy: 1e-9); XCTAssertEqual(z(4.99), 1.0, accuracy: 1e-6, "still wide while it holds")
+        XCTAssertGreaterThan(z(6), 1.02); XCTAssertLessThan(z(6), 1.6)
+        XCTAssertEqual(z(9), 1.6, accuracy: 1e-6, "arrives exactly at 9 s"); XCTAssertEqual(z(12), 1.6, accuracy: 1e-9)
+        var last = 0.0; for k in 0...120 { let v = z(Double(k) / 10); XCTAssertGreaterThanOrEqual(v, last - 1e-12); last = v }
+    }
+    func testEaseAndHoldMath() {
+        let slow = CameraRig(CameraShot(keys: [CameraKey(t: 0, x: 0, zoom: 1.5, holdSeconds: 2, ease: .soft), CameraKey(t: 1, x: 1, zoom: 1.5)], seconds: 10, repeatMode: .oneWayBlend))
+        XCTAssertEqual(slow.frame(at: 0.19).x, 0, accuracy: 1e-9, "held for 2 of 10 s")
+        let mid = slow.frame(at: 0.6).x; XCTAssertEqual(mid, 0.5, accuracy: 1e-6, "symmetric ease: halfway in time is halfway in place")
+        XCTAssertEqual(slow.frame(at: 1).x, 1, accuracy: 1e-9)
+    }
+    func testTimeEditingKeepsStopsInOrderAndApart() {
+        let s = CameraShot(keys: [CameraKey(t: 0), CameraKey(t: 0.5, zoom: 1.4), CameraKey(t: 1, zoom: 1.8)], seconds: 20, repeatMode: .oneWayBlend)
+        XCTAssertEqual(s.time(of: 1), 10, accuracy: 1e-9)
+        XCTAssertEqual(s.settingTime(1, 14).time(of: 1), 14, accuracy: 1e-9)
+        XCTAssertEqual(s.settingTime(1, 99).time(of: 1), 19.8, accuracy: 1e-9, "never past the next stop")
+        XCTAssertEqual(s.settingTime(1, -5).time(of: 1), 0.2, accuracy: 1e-9)
+        XCTAssertEqual(s.settingTime(0, 5).time(of: 0), 0, "the first stop stays at 0")
+        let (added, i) = s.addingStop(atSeconds: 4); XCTAssertEqual(added.keys.count, 4); XCTAssertEqual(added.time(of: i), 4, accuracy: 1e-6)
+        XCTAssertEqual(added.keys[i].zoom, CameraRig(s).frame(at: 0.2).zoom, accuracy: 1e-9, "the new stop is the camera exactly as it was there")
+        let (dup, j) = s.duplicating(1); XCTAssertEqual(dup.keys.count, 4); XCTAssertEqual(dup.keys[j].zoom, 1.4); XCTAssertGreaterThan(dup.time(of: j), 10)
+        XCTAssertEqual(s.removingStop(1).keys.count, 2); XCTAssertEqual(s.removingStop(1).removingStop(0).keys.count, 2, "never fewer than two")
+        XCTAssertEqual(s.withSeconds(40).time(of: 1), 20, accuracy: 1e-9, "stops keep their share of the length")
+    }
+    func testHoldSecondsSurviveSavingAndOlderShotsStillDecode() throws {
+        let s = CameraShot(keys: [CameraKey(t: 0, holdSeconds: 3), CameraKey(t: 1)], seconds: 12, repeatMode: .oneWayBlend)
+        let back = try JSONDecoder().decode(CameraShot.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back.keys[0].holdSeconds, 3)
+        let old = try JSONDecoder().decode(CameraShot.self, from: Data(#"{"keys":[{"t":0,"x":0.2,"hold":0.5},{"t":0.5,"x":0.8}],"seconds":30}"#.utf8))
+        XCTAssertEqual(old.keys[0].holdSeconds, 0); XCTAssertEqual(old.keys[0].hold, 0.5)
+        let bad = CameraKey(t: 0, holdSeconds: .nan).cleaned; XCTAssertEqual(bad.holdSeconds, 0)
+        // a migrated dots path has evenly spaced times and the same looks
+        let legacy = CameraShot(legacy: LoopVideo.KenBurnsPath(points: [.init(x: 0.3, y: 0.5, zoom: 1.4), .init(x: 0.7, y: 0.5, zoom: 1.4), .init(x: 0.5, y: 0.5, zoom: 1)], seconds: 30))
+        XCTAssertEqual(legacy.keys.map(\.t), [0, 1.0 / 3, 2.0 / 3].map { $0 }); XCTAssertEqual(legacy.time(of: 1), 10, accuracy: 1e-9)
+        XCTAssertTrue(CameraRig(legacy).join().seamless)
+    }
+    func testTheAutomaticSwayKeepsEveryMoveLoopingAndFinite() {
+        for p in CameraPreset.allCases {
+            var shot = CameraShot.preset(p, amount: 0.6, smooth: .smooth); shot.depth.strength = 0.6
+            let rig = CameraRig(shot)
+            for k in 0...40 { XCTAssertTrue(rig.frame(at: Double(k) / 40).isFinite) }
+            XCTAssertTrue(rig.join().seamless || shot.repeatMode == .oneWayBlend, "\(p) still joins with the sway on")
+        }
+        var s = CameraShot.preset(.pushIn, amount: 0.5, smooth: .smooth); s.depth.strength = 0.5
+        let a = CameraRig(s).frame(at: 0), b = CameraRig(s).frame(at: 1)
+        XCTAssertEqual(a.yaw, b.yaw, accuracy: 1e-9)
+    }
 }

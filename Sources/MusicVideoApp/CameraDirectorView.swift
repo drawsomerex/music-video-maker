@@ -1,6 +1,6 @@
-// The camera director: choose how the camera moves on a picture, watch it live on your own picture, and make the clip. It replaces the older numbered-dots editor
-// (the dots still open: they are read as a "make my own" move). The same view is used by both designs (it sits in the loop clip card, which the New Design's
-// Scenes inspector hosts too), so the names and the behaviour are the same everywhere.
+// The camera director: set up the camera like a director of photography. A big live monitor on your own picture, a timeline under it with numbered stops at exact
+// seconds, and for each stop where the camera looks, how close it is, how it turns and how much 3D shows. Ready-made moves are only starting points that fill in
+// the stops. The same view is used by both designs (it sits in the loop clip card, which the New Design's Scenes inspector hosts too).
 import SwiftUI
 import MVCore
 
@@ -10,11 +10,11 @@ struct CameraDirectorView: View {
     @StateObject private var stage = CameraStage()
     @StateObject private var board = CameraTileBoard()
     @State private var selectedKey = 0
-    @State private var advanced = false
     @State private var seam: CameraSeamReport?
     @State private var checking = false
     @State private var revision = 0
     @State private var pictureSize = CGSize(width: 1920, height: 1080)
+    @State private var dragStart: CameraKey?
 
     private var project: LoopProject { model.loopProject ?? LoopProject() }
     private var shot: CameraShot { LoopVideo.cameraShot(project, picture: picture) }
@@ -23,18 +23,18 @@ struct CameraDirectorView: View {
     private var depthOn: Bool { shot.depth.strength > 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Pick how the camera moves. You watch it on your own picture, right here, as you change it. When you like it, press the button below to make the clip.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            CameraTileGrid(board: board, shot: shot, advanced: $advanced, pick: pick)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top) {
+                Text("Set up the camera like a film director. Watch your picture below, put numbered stops on the timeline at the exact seconds you want, and choose where the camera is at each stop. The camera glides from one stop to the next.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                CameraDemoButton(kind: .timeline)
+            }
             monitorBlock
-            shapeBlock
+            stopsBlock
+            depthBlock.padding(12).background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.08)))
             repeatBlock
-            depthBlock
             joinBlock
-            DisclosureGroup(isExpanded: $advanced) { advancedBlock.padding(.top, 8) } label: {
-                Label("Make my own (advanced): place each stop yourself", systemImage: "slider.horizontal.3").font(.callout.weight(.semibold))
-            }.help("Place the stops the camera visits, one by one: where it looks, how close it is, how it tilts, and how long it rests at each stop.")
+            startersBlock
         }
         .onChange(of: shot, initial: true) { _, s in stage.shot = s; revision += 1; stage.requestDraw() }
         .task(id: picture) {
@@ -52,6 +52,7 @@ struct CameraDirectorView: View {
         model.editLoop { LoopVideo.setCameraShot(&$0, picture: picture, c) }
         seam = nil
     }
+    /// A ready-made move only fills in the stops; everything stays editable.
     private func pick(_ p: CameraPreset) {
         var s = CameraShot.preset(p, amount: shot.amount, smooth: shot.smooth)
         s.depth = CameraDepth(strength: max(s.depth.strength, shot.depth.strength), focus: shot.depth.focus, source: shot.depth.source, hash: shot.depth.hash)
@@ -63,6 +64,7 @@ struct CameraDirectorView: View {
         var s = shot; guard s.keys.indices.contains(i) else { return }
         f(&s.keys[i]); s.preset = nil; apply(s)
     }
+    private func select(_ i: Int) { selectedKey = i; stage.scrub(to: shot.keys[min(i, shot.keys.count - 1)].t) }
     private func measureDepth(force: Bool) {
         let settings = shot.depth
         Task { if let s = await stage.remeasureDepth(settings: settings, force: force) { var c = shot; c.depth.source = s.source; c.depth.hash = s.hash; apply(c) } }
@@ -71,55 +73,162 @@ struct CameraDirectorView: View {
     // MARK: the monitor
     private var monitorBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                Rectangle().fill(.black)
-                if CameraRenderer.shared == nil {
-                    Text("This Mac can't show the live monitor. The move is still made normally when you press the button below.").font(.callout).foregroundStyle(.white).padding()
-                } else {
-                    CameraMonitor(stage: stage, revision: revision)
-                    if !stage.ready && !stage.failed { ProgressView("Getting your picture ready…").controlSize(.small).foregroundStyle(.white).padding(8).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8)) }
-                    if stage.failed { Text("The picture could not be shown here.").foregroundStyle(.white) }
+            GeometryReader { geo in
+                ZStack {
+                    Rectangle().fill(.black)
+                    if CameraRenderer.shared == nil {
+                        Text("This Mac can't show the live monitor. The move is still made normally when you press the button below.").font(.callout).foregroundStyle(.white).padding()
+                    } else {
+                        CameraMonitor(stage: stage, revision: revision)
+                        if !stage.ready && !stage.failed { ProgressView("Getting your picture ready…").controlSize(.small).foregroundStyle(.white).padding(8).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8)) }
+                        if stage.failed { Text("The picture could not be shown here.").foregroundStyle(.white) }
+                        Color.clear.contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 1).onChanged { g in frameDrag(g.translation, geo.size) }.onEnded { _ in dragStart = nil })
+                        ScrollZoomCatcher { dy in
+                            editKey(sel) { $0.zoom = min(3, max(1, $0.zoom * exp(dy * 0.01))) }
+                        }.allowsHitTesting(false)
+                        if depthOn {
+                            VStack { HStack {
+                                Picker("", selection: $stage.flatPreview) { Text("3D on").tag(false); Text("3D off").tag(true) }.pickerStyle(.segmented).labelsHidden().frame(width: 150)
+                                    .onChange(of: stage.flatPreview) { _, _ in stage.requestDraw() }
+                                    .help("Compare: switch the 3D off and on again in the monitor to see what it adds. This only changes the preview, not your clip.")
+                                CameraDemoButton(kind: .how3D)
+                                Spacer() }.padding(8); Spacer() }
+                        }
+                        VStack { Spacer(); HStack { Spacer(); Text(String(format: "Stop %d  ·  %.1f s", sel + 1, shot.time(of: sel))).font(.caption.monospacedDigit()).foregroundStyle(.white).padding(6).background(.black.opacity(0.55), in: Capsule()).padding(8) } }.allowsHitTesting(false)
+                    }
                 }
             }
-            .aspectRatio(16.0 / 9.0, contentMode: .fit).frame(maxWidth: 560)
+            .aspectRatio(16.0 / 9.0, contentMode: .fit).frame(maxWidth: 820)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.secondary.opacity(0.4)))
             .accessibilityLabel("Live preview of the camera move")
-            CameraTimeline(stage: stage, shot: shot, selected: sel, editable: advanced, onSelect: { selectedKey = $0 }, onMoveKey: { i, t in editKey(i) { $0.t = t } }).frame(maxWidth: 560)
+            .help("Your picture as the camera sees it. Drag the picture to choose where the camera looks at the chosen stop. Scroll, or use the “How close” slider, to come closer.")
+            Text("Drag the picture to place the camera at the chosen stop. Scroll over it to come closer or go back.").font(.caption).foregroundStyle(.secondary)
+            CameraTimeline(stage: stage, shot: shot, selected: sel, onSelect: select, onMoveKey: { i, sec in apply(shot.settingTime(i, (sec * 10).rounded() / 10)) }).frame(maxWidth: 820)
             HStack(spacing: 12) {
                 Button { stage.togglePlay() } label: { Image(systemName: stage.playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 34)) }
                     .buttonStyle(.plain).help(stage.playing ? "Pause the preview (or press the space bar)." : "Play the preview.").keyboardShortcut(.space, modifiers: [])
                 Picker("", selection: $stage.fast) { Text("Real speed").tag(false); Text("5× faster").tag(true) }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
                     .help("Watch at the speed the video will really have, or five times faster to see the whole move quickly.")
                 Spacer()
-                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                    Text("\(Int(stage.currentTau)) of \(Int(stage.period)) seconds").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                    Text(String(format: "%.1f of %d seconds", stage.currentTau, Int(shot.seconds))).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 }
-            }.frame(maxWidth: 560)
+            }.frame(maxWidth: 820)
+        }
+    }
+    /// Dragging on the monitor moves the camera at the chosen stop (the picture follows the hand).
+    private func frameDrag(_ t: CGSize, _ size: CGSize) {
+        if dragStart == nil {
+            dragStart = shot.keys[sel]
+            if stage.playing { stage.togglePlay() }
+            stage.scrub(to: shot.keys[sel].t)
+        }
+        guard let k0 = dragStart, size.width > 1, size.height > 1 else { return }
+        let room = max(0.08, k0.zoom - 1)
+        editKey(sel) { k in
+            k.x = min(1, max(0, k0.x - Double(t.width / size.width) / room))
+            k.y = min(1, max(0, k0.y - Double(t.height / size.height) / room))
         }
     }
 
-    // MARK: how far, how slow, how smooth
-    private var shapeBlock: some View {
+    // MARK: the stops
+    private var stopsBlock: some View {
+        let keys = shot.keys, k = keys[sel], i = sel
+        let nextT = i + 1 < keys.count ? keys[i + 1].t : 1
+        let room = max(0, (nextT - k.t) * shot.seconds - 0.2)
+        let canHold = shot.repeatMode != .endless && (i + 1 < keys.count || shot.repeatMode != .oneWayBlend) && room > 0.3
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Stops").font(.headline)
+                CameraDemoButton(kind: .timeline)
+            }
+            HStack(spacing: 8) {
+                Button { let r = shot.addingStop(atSeconds: stage.currentTau); apply(r.shot); select(r.index) } label: { Label("Add a stop here", systemImage: "plus.circle") }
+                    .help("Adds a new stop where the playhead is now, with the camera exactly as you see it.")
+                Button { let r = shot.duplicating(sel); apply(r.shot); select(r.index) } label: { Label("Copy this stop", systemImage: "plus.square.on.square") }
+                    .help("Makes another stop just like this one, a little later.")
+                Button { apply(shot.removingStop(sel)); select(max(0, sel - 1)) } label: { Label("Remove", systemImage: "minus.circle") }.disabled(keys.count <= 2)
+                    .help("Takes this stop out. At least two stops stay.")
+                Button { apply(shot.settingTime(sel, shot.time(of: sel) - 0.5)); select(sel) } label: { Label("Earlier", systemImage: "arrow.left") }.disabled(sel == 0)
+                    .help("Moves this stop half a second earlier.")
+                Button { apply(shot.settingTime(sel, shot.time(of: sel) + 0.5)); select(sel) } label: { Label("Later", systemImage: "arrow.right") }.disabled(sel == 0)
+                    .help("Moves this stop half a second later.")
+            }
+            HStack {
+                Text("How long is the clip").frame(width: 150, alignment: .leading)
+                Slider(value: Binding(get: { shot.seconds }, set: { v in apply(shot.rebuilt(seconds: (v / 5).rounded() * 5)) }), in: 10...120).frame(maxWidth: 320)
+                    .help("The whole clip, in seconds. The stops keep their place along it: a stop at the middle stays at the middle.")
+                Text("\(Int(shot.seconds)) seconds").font(.callout.monospacedDigit()).frame(width: 90, alignment: .leading)
+                CameraDemoButton(kind: .how_slow)
+            }
+            Text("Stop \(i + 1) of \(keys.count)").font(.callout.weight(.semibold))
+            HStack {
+                Text("Happens at").frame(width: 150, alignment: .leading)
+                TextField("", value: Binding(get: { (shot.time(of: sel) * 10).rounded() / 10 }, set: { v in apply(shot.settingTime(sel, v)) }), format: .number.precision(.fractionLength(0...1)))
+                    .frame(width: 70).multilineTextAlignment(.trailing).disabled(sel == 0)
+                    .help(sel == 0 ? "The first stop is always at the very start." : "The exact second this stop happens. You can also drag the numbered marker on the timeline.")
+                Text("seconds").foregroundStyle(.secondary)
+            }
+            keySlider("How close", demo: .closer, value: Binding(get: { k.zoom }, set: { v in editKey(sel) { $0.zoom = v } }), range: 1...3, shown: String(format: "%.1f×", k.zoom), help: "How close the camera is at this stop. 1 shows the whole picture.")
+            keySlider("Left or right", demo: .closer, value: Binding(get: { k.x }, set: { v in editKey(sel) { $0.x = v } }), range: 0...1, shown: k.x < 0.4 ? "left" : (k.x > 0.6 ? "right" : "middle"), help: "Where the camera looks across the picture. You can also drag the picture above. This only has room when the camera is closer than 1×.", disabled: k.zoom < 1.03)
+            keySlider("Up or down", demo: .closer, value: Binding(get: { k.y }, set: { v in editKey(sel) { $0.y = v } }), range: 0...1, shown: k.y < 0.4 ? "up" : (k.y > 0.6 ? "down" : "middle"), help: "Where the camera looks up and down the picture.", disabled: k.zoom < 1.03)
+            keySlider("Tilt the picture", demo: .tilt, value: Binding(get: { k.roll }, set: { v in editKey(sel) { $0.roll = v } }), range: -10...10, shown: String(format: "%.0f°", k.roll), help: "Turns the picture a little to one side, like tilting your head.")
+            Text("3D camera at this stop").font(.callout.weight(.semibold)).padding(.top, 2)
+            if !depthOn { Label("Switch on “Make it 3D” below to use these.", systemImage: "cube").font(.callout).foregroundStyle(.secondary) }
+            keySlider("Turn left or right", demo: .look, value: Binding(get: { k.yaw }, set: { v in editKey(sel) { $0.yaw = v } }), range: -8...8, shown: String(format: "%.0f°", k.yaw), help: "Swings the camera round the scene, left or right. Near things slide more than far ones.", disabled: !depthOn)
+            keySlider("Tip up or down", demo: .look, value: Binding(get: { k.pitch }, set: { v in editKey(sel) { $0.pitch = v } }), range: -8...8, shown: String(format: "%.0f°", k.pitch), help: "Tips the camera up or down round the scene.", disabled: !depthOn)
+            keySlider("Vertigo zoom", demo: .dolly, value: Binding(get: { k.dolly }, set: { v in editKey(sel) { $0.dolly = v } }), range: 0...1, shown: "\(Int(k.dolly * 100))%", help: "The lens widens as the camera moves in, so the middle stays the same size and the background stretches.", disabled: !depthOn)
+            keySlider("How much 3D here", demo: .how3D, value: Binding(get: { k.depthAmount }, set: { v in editKey(sel) { $0.depthAmount = v } }), range: 0...1, shown: "\(Int(k.depthAmount * 100))%", help: "How much of the 3D shows at this stop. Use a little at one stop and a lot at another to grow the effect.", disabled: !depthOn)
+            Text("Getting to the next stop").font(.callout.weight(.semibold)).padding(.top, 2)
+            HStack {
+                Text("How it moves").frame(width: 150, alignment: .leading)
+                Picker("", selection: Binding(get: { k.ease }, set: { v in editKey(sel) { $0.ease = v } })) { ForEach(CameraEase.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 380).disabled(shot.repeatMode == .endless)
+                    .help(shot.repeatMode == .endless ? "An endless drift is always smooth." : "Steady keeps one speed. Gentle start and stop eases in and out. Very soft glides most.")
+                CameraDemoButton(kind: .how_smooth(k.ease))
+            }
+            keySlider("Stay here for", demo: .hold, value: Binding(get: { min(k.holdSeconds, max(0.01, room)) }, set: { v in editKey(sel) { $0.holdSeconds = (v * 2).rounded() / 2 } }), range: 0...max(0.5, room), shown: k.holdSeconds < 0.05 ? "no wait" : String(format: "%.1f s", k.holdSeconds),
+                      help: canHold ? "The camera stays still at this stop for this many seconds, then moves on to the next stop." : "There is no next stop to move to from here (or no room before it), so there is nothing to wait for.", disabled: !canHold)
+            Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let warn = softnessWarning { Label(warn, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+    private func keySlider(_ title: String, demo: CameraDemoKind, value: Binding<Double>, range: ClosedRange<Double>, shown: String, help: String, disabled: Bool = false) -> some View {
+        HStack {
+            Text(title).frame(width: 150, alignment: .leading)
+            Slider(value: value, in: range).frame(maxWidth: 300).disabled(disabled).help(help)
+            Text(shown).font(.callout.monospacedDigit()).frame(width: 70, alignment: .leading)
+            CameraDemoButton(kind: demo)
+        }
+    }
+    private var summary: String {
+        let ks = shot.keys.enumerated().map { String(format: "stop %d at %.0f s", $0.offset + 1, shot.time(of: $0.offset)) }.joined(separator: ", ")
+        return "The clip lasts \(Int(shot.seconds)) seconds: \(ks)."
+    }
+
+    // MARK: ready-made moves (starting points) and quick sliders
+    private var startersBlock: some View {
         let custom = shot.preset == nil
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Shape the move").font(.headline)
+            Text("Start from a ready-made move").font(.headline)
+            Text("Pick one to fill in the stops above, then change anything you like. Each tile shows the move on your own picture.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            CameraTileGrid(board: board, shot: shot, pick: pick)
+            Text("Quick changes to the whole move").font(.callout.weight(.semibold)).padding(.top, 4)
             sliderRow("How far", demo: .how_far, left: "A little", right: "A lot", value: Binding(get: { shot.amount }, set: { v in apply(shot.rebuilt(amount: v)) }), range: 0...1, disabled: custom,
-                      help: custom ? "This only changes a ready-made move. Pick one of the move tiles above." : "How far the camera travels and how close it gets.")
-            sliderRow("How slow", demo: .how_slow, left: "Quicker", right: "Slower", value: Binding(get: { shot.seconds }, set: { v in apply(shot.rebuilt(seconds: (v / 5).rounded() * 5)) }), range: 15...120, disabled: false,
-                      help: "How long one round takes. Slower is calmer. One round takes \(Int(shot.seconds)) seconds.")
+                      help: custom ? "This only scales a ready-made move. Pick a tile above (this replaces your own stops)." : "How far the camera travels and how close it gets.")
             HStack {
                 Text("How smooth").frame(width: 92, alignment: .leading)
                 Picker("", selection: Binding(get: { shot.smooth }, set: { v in apply(shot.rebuilt(smooth: v)) })) {
                     ForEach(CameraEase.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 380).disabled(shot.repeatMode == .endless)
-                    .help(shot.repeatMode == .endless ? "An endless drift is always smooth." : "Steady keeps one speed all the way. Gentle start and stop eases in and out. Very soft glides most.")
+                    .help(shot.repeatMode == .endless ? "An endless drift is always smooth." : "Sets how every stop eases to the next. Steady keeps one speed all the way. Very soft glides most.")
                 CameraDemoButton(kind: .how_smooth(shot.smooth))
             }
-            if let warn = softnessWarning { Label(warn, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
-            Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
+
     private func sliderRow(_ title: String, demo: CameraDemoKind, left: String, right: String, value: Binding<Double>, range: ClosedRange<Double>, disabled: Bool, help: String) -> some View {
         HStack {
             Text(title).frame(width: 92, alignment: .leading)
@@ -129,16 +238,12 @@ struct CameraDirectorView: View {
             CameraDemoButton(kind: demo)
         }
     }
-    private var summary: String {
-        let rig = CameraRig(shot), a = rig.frame(at: 0), b = rig.frame(at: rig.isClosed ? 0.5 : 1)
-        let closer = Int(((max(a.zoom, b.zoom) / max(1, min(a.zoom, b.zoom))) - 1) * 100)
-        return "One round takes \(Int(shot.seconds)) seconds" + (closer > 3 ? " and the camera ends about \(closer)% closer." : ".")
-    }
     private var softnessWarning: String? {
         let zmax = CameraRig(shot).shot.keys.map(\.zoom).max() ?? 1
         let up = zmax * 1920 / max(1, pictureSize.width * (pictureSize.width / pictureSize.height > 16.0 / 9 ? (1080 / pictureSize.height) / (1920 / pictureSize.width) : 1))
         return up > 1.7 ? "A lot of zoom can look a little soft on this picture. “Make highest quality” on the picture first, or a smaller “How far”, keeps it sharp." : nil
     }
+
 
     // MARK: repeating
     private var repeatBlock: some View {
@@ -163,14 +268,14 @@ struct CameraDirectorView: View {
     // MARK: 3D
     private var depthBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("3D").font(.headline)
             Toggle(isOn: Binding(get: { depthOn }, set: { on in
                 var s = shot; s.depth.strength = on ? 0.5 : 0; apply(s)
                 if on && s.depth.hash == nil { measureDepth(force: false) }
-            })) { Text("Make it 3D: near things move more than far things") }
+            })) { Text("Make it 3D").font(.title3.weight(.semibold)) }
                 .help("Works out what is near and what is far in your picture, so when the camera moves or turns, the picture shifts the way a real place would. Free; nothing is sent anywhere.")
             if depthOn {
-                sliderRow("How 3D", demo: .how3D, left: "A little", right: "A lot", value: Binding(get: { shot.depth.strength }, set: { v in var s = shot; s.depth.strength = max(0.05, v); apply(s) }), range: 0...1, disabled: false,
+                Text("3D shows when the camera slides or turns: near things move more than far things. A move that only zooms gets a small gentle sway added so you can see it. Use “3D off / on” on the monitor to compare. Quick 3D is made on this Mac in a moment; Better 3D is cleaner and needs a one-time download.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                sliderRow("How much 3D", demo: .how3D, left: "A little", right: "A lot", value: Binding(get: { shot.depth.strength }, set: { v in var s = shot; s.depth.strength = max(0.05, v); apply(s) }), range: 0...1, disabled: false,
                           help: "How strongly the picture is pulled apart in depth.")
                 sliderRow("Keep still", demo: .keepStill, left: "Far", right: "Near", value: Binding(get: { shot.depth.focus }, set: { v in var s = shot; s.depth.focus = v; apply(s) }), range: 0...1, disabled: false,
                           help: "The depth that stays put while nearer things slide one way and farther things the other. Pick the main subject's depth.")
@@ -237,54 +342,6 @@ struct CameraDirectorView: View {
         }
     }
 
-    // MARK: make my own
-    private var advancedBlock: some View {
-        let keys = shot.keys, k = keys[sel]
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Drag a numbered stop to choose where the camera looks at that moment. The yellow frame is what it sees. Drag the diamonds under the preview to change when each stop happens.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            CameraRouteMap(picture: url, shot: shot, selected: sel, depth: shot.depth, onSelect: { selectedKey = $0; stage.scrub(to: shot.keys[$0].t) }, onMove: { i, x, y in editKey(i) { $0.x = x; $0.y = y } }).frame(maxWidth: 520)
-            Text("Stop \(sel + 1) of \(keys.count)").font(.callout.weight(.semibold))
-            keySlider("How close", demo: .closer, value: Binding(get: { k.zoom }, set: { v in editKey(sel) { $0.zoom = v } }), range: 1...3, shown: String(format: "%.1f×", k.zoom), help: "How close the camera is at this stop.")
-            keySlider("Tilt the picture", demo: .tilt, value: Binding(get: { k.roll }, set: { v in editKey(sel) { $0.roll = v } }), range: -10...10, shown: String(format: "%.0f°", k.roll), help: "Turns the picture a little to one side.")
-            keySlider("Look sideways", demo: .look, value: Binding(get: { k.yaw }, set: { v in editKey(sel) { $0.yaw = v } }), range: -8...8, shown: String(format: "%.0f°", k.yaw), help: depthOn ? "Turns the camera left or right round the scene." : "Turn on 3D above to see this.", disabled: !depthOn)
-            keySlider("Look up or down", demo: .look, value: Binding(get: { k.pitch }, set: { v in editKey(sel) { $0.pitch = v } }), range: -8...8, shown: String(format: "%.0f°", k.pitch), help: depthOn ? "Tips the camera up or down round the scene." : "Turn on 3D above to see this.", disabled: !depthOn)
-            keySlider("Vertigo zoom", demo: .dolly, value: Binding(get: { k.dolly }, set: { v in editKey(sel) { $0.dolly = v } }), range: 0...1, shown: "\(Int(k.dolly * 100))%", help: depthOn ? "The lens widens as the camera moves in." : "Turn on 3D above to see this.", disabled: !depthOn)
-            keySlider("Rest here", demo: .how_slow, value: Binding(get: { k.hold }, set: { v in editKey(sel) { $0.hold = v } }), range: 0...0.8, shown: k.hold < 0.05 ? "no" : (k.hold < 0.4 ? "a little" : "a lot"), help: "How long the camera stays still at this stop before it moves on.", disabled: shot.repeatMode == .endless)
-            HStack {
-                Text("Slows into this stop").frame(width: 130, alignment: .leading)
-                Picker("", selection: Binding(get: { k.ease }, set: { v in editKey(sel) { $0.ease = v } })) { ForEach(CameraEase.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 380).disabled(shot.repeatMode == .endless)
-                    .help("How the camera moves away from this stop.")
-            }
-            HStack(spacing: 10) {
-                Button { addKey() } label: { Label("Add a stop here", systemImage: "plus.circle") }.help("Adds a stop where the playhead is now, with the camera exactly as you see it.")
-                Button { removeKey() } label: { Label("Remove this stop", systemImage: "minus.circle") }.disabled(keys.count <= 2).help("Takes this stop out. At least two stops stay.")
-                Button { pick(.driftRight); selectedKey = 0 } label: { Text("Start again") }.help("Goes back to a gentle drift you can change.")
-            }
-        }
-    }
-    private func keySlider(_ title: String, demo: CameraDemoKind, value: Binding<Double>, range: ClosedRange<Double>, shown: String, help: String, disabled: Bool = false) -> some View {
-        HStack {
-            Text(title).frame(width: 130, alignment: .leading)
-            Slider(value: value, in: range).frame(maxWidth: 260).disabled(disabled).help(help)
-            Text(shown).font(.callout.monospacedDigit()).frame(width: 60, alignment: .leading)
-            CameraDemoButton(kind: demo)
-        }
-    }
-    private func addKey() {
-        var s = shot
-        let rig = CameraRig(s), u = min(0.98, max(0.02, stage.playhead))
-        let f = rig.frame(at: u)
-        var key = CameraKey(t: u, x: f.x, y: f.y, zoom: f.zoom, roll: f.roll, yaw: f.yaw, pitch: f.pitch, dolly: f.dolly, ease: s.smooth)
-        if s.keys.contains(where: { abs($0.t - u) < 0.03 }) { key.t = min(0.97, (s.keys.map(\.t).filter { $0 > u }.min() ?? 1) * 0.5 + u * 0.5) }
-        s.keys.append(key); s.preset = nil
-        apply(s)
-        selectedKey = shot.keys.firstIndex { abs($0.t - key.t) < 0.005 } ?? sel
-    }
-    private func removeKey() {
-        guard shot.keys.count > 2 else { return }
-        var s = shot; s.keys.remove(at: sel); s.preset = nil; apply(s); selectedKey = max(0, sel - 1)
-    }
     private func pixelSize(_ u: URL) -> CGSize? {
         guard let src = CGImageSourceCreateWithURL(u as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double else { return nil }
@@ -298,7 +355,6 @@ struct CameraDirectorView: View {
 private struct CameraTileGrid: View {
     @ObservedObject var board: CameraTileBoard
     let shot: CameraShot
-    @Binding var advanced: Bool
     let pick: (CameraPreset) -> Void
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 10, alignment: .top)], alignment: .leading, spacing: 10) {
@@ -315,16 +371,8 @@ private struct CameraTileGrid: View {
                     }
                     .padding(5).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color.accentColor : .clear, lineWidth: 3))
                     .contentShape(Rectangle())
-                }.buttonStyle(.plain).help("\(p.title): \(p.caption)" + (p.usesDepth ? " It looks best with 3D, which is switched on for you." : ""))
+                }.buttonStyle(.plain).help("\(p.title): \(p.caption) This fills in the stops; you can change them afterwards." + (p.usesDepth ? " It looks best with 3D, which is switched on for you." : ""))
             }
-            Button { advanced.toggle() } label: {
-                VStack(spacing: 6) {
-                    Image(systemName: "pencil.and.ruler").font(.system(size: 28))
-                    Text("Make my own").font(.callout.weight(.semibold))
-                    Text("Place every stop yourself.").font(.caption2).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity).padding(.vertical, 18)
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(shot.preset == nil ? Color.accentColor : .secondary.opacity(0.4), lineWidth: shot.preset == nil ? 3 : 1))
-            }.buttonStyle(.plain).help("Open the stop-by-stop editor below.")
         }
     }
 }
@@ -335,82 +383,71 @@ private struct CameraTimeline: View {
     @ObservedObject var stage: CameraStage
     let shot: CameraShot
     let selected: Int
-    let editable: Bool
     let onSelect: (Int) -> Void
     let onMoveKey: (Int, Double) -> Void
     @State private var dragging: Int?
+    private let pad: CGFloat = 20
     var body: some View {
         GeometryReader { geo in
-            let W = geo.size.width - 28
-            ZStack(alignment: .leading) {
-                Capsule().fill(.secondary.opacity(0.25)).frame(height: 8).padding(.horizontal, 14)
+            let W = max(1, geo.size.width - 2 * pad), secs = shot.seconds
+            let step = [1.0, 2, 5, 10, 15, 30].first { secs / $0 <= 12 } ?? 30
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(stride(from: 0.0, through: secs, by: step)), id: \.self) { s in
+                    VStack(spacing: 1) { Text("\(Int(s))").font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary); Rectangle().fill(.secondary.opacity(0.6)).frame(width: 1, height: 5) }
+                        .frame(width: 30).position(x: pad + W * s / secs, y: 9)
+                }
+                Text("seconds").font(.system(size: 9)).foregroundStyle(.secondary).position(x: geo.size.width - 22, y: 9)
+                Capsule().fill(.secondary.opacity(0.25)).frame(width: W, height: 10).offset(x: pad, y: 28)
                 if shot.repeatMode == .oneWayBlend {
-                    let f = shot.blendSeconds / shot.seconds
-                    Capsule().fill(Color.orange.opacity(0.45)).frame(width: max(4, W * f), height: 8).offset(x: 14 + W * (1 - f)).help("The soft blend: the end dissolves into the start here.")
+                    let f = shot.blendSeconds / secs
+                    Capsule().fill(Color.orange.opacity(0.45)).frame(width: max(4, W * f), height: 10).offset(x: pad + W * (1 - f), y: 28).help("The soft blend: the end dissolves into the start here.")
                 }
                 ForEach(Array(shot.keys.enumerated()), id: \.offset) { i, k in
-                    Image(systemName: "diamond.fill").font(.system(size: i == selected ? 26 : 20)).foregroundStyle(i == selected ? Color.yellow : Color.white)
-                        .shadow(radius: 1.5).overlay(Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundColor(.black))
-                        .position(x: 14 + W * k.t, y: 22)
+                    if k.holdSeconds > 0.05 {
+                        Capsule().fill(Color.accentColor.opacity(0.55)).frame(width: max(4, W * k.holdSeconds / secs), height: 10).offset(x: pad + W * k.t, y: 28)
+                    }
+                }
+                ForEach(Array(shot.keys.enumerated()), id: \.offset) { i, k in
+                    Image(systemName: "diamond.fill").font(.system(size: i == selected ? 30 : 24)).foregroundStyle(i == selected ? Color.yellow : Color.white)
+                        .shadow(radius: 1.5).overlay(Text("\(i + 1)").font(.system(size: 11, weight: .bold)).foregroundColor(.black))
+                        .position(x: pad + W * k.t, y: 33)
                 }
                 TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !stage.playing)) { _ in
-                    Rectangle().fill(Color.accentColor).frame(width: 3, height: 36).position(x: 14 + W * stage.playhead, y: 22)
-                }
+                    Rectangle().fill(Color.red).frame(width: 3, height: 52).position(x: pad + W * stage.playhead, y: 38)
+                }.allowsHitTesting(false)
             }
-            .frame(height: 44).contentShape(Rectangle())
+            .frame(height: 64).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                let u = min(1, max(0, (g.location.x - 14) / max(1, W)))
-                if dragging == nil, editable, let near = shot.keys.enumerated().min(by: { abs($0.element.t - u) < abs($1.element.t - u) }), abs(14 + W * near.element.t - g.location.x) < 16, near.offset > 0 { dragging = near.offset; onSelect(near.offset) }
-                if let d = dragging {
-                    let lo = shot.keys[d - 1].t + 0.02, hi = d + 1 < shot.keys.count ? shot.keys[d + 1].t - 0.02 : (shot.repeatMode == .oneWayBlend ? 1 : 0.98)
-                    if hi > lo { onMoveKey(d, min(hi, max(lo, u))) }
-                } else { stage.scrub(to: u) }
+                let u = min(1, max(0, (g.location.x - pad) / W))
+                if dragging == nil, let near = shot.keys.enumerated().min(by: { abs($0.element.t - u) < abs($1.element.t - u) }), abs(pad + W * near.element.t - g.location.x) < 16 {
+                    dragging = near.offset; onSelect(near.offset)
+                }
+                if let d = dragging { if d > 0 { onMoveKey(d, u * secs) } }
+                else { stage.scrub(to: u) }
             }.onEnded { _ in dragging = nil })
-        }.frame(height: 44)
-        .help("Drag along the bar to jump to any moment. Each diamond is one stop of the camera." + (editable ? " Drag a diamond to change when that stop happens." : ""))
+        }.frame(height: 64)
+        .help("The timeline of the whole clip, in seconds. Click or drag along it to jump to any moment (the red line). Each numbered marker is one stop: drag it left or right to choose exactly when it happens. The blue bar after a stop is how long the camera stays there.")
     }
 }
 
-// MARK: the route map (make my own)
-
-private struct CameraRouteMap: View {
-    let picture: URL?
-    let shot: CameraShot
-    let selected: Int
-    let depth: CameraDepth
-    let onSelect: (Int) -> Void
-    let onMove: (Int, Double, Double) -> Void
-    var body: some View {
-        GeometryReader { geo in
-            let W = geo.size.width, H = geo.size.height
-            let rig = CameraRig(shot)
-            ZStack(alignment: .topLeading) {
-                Rectangle().fill(.black)
-                if let u = picture, let img = NSImage(contentsOf: u) { Image(nsImage: img).resizable().scaledToFit().frame(width: W, height: H) }
-                Path { r in
-                    for k in 0...90 {
-                        let v = rig.frame(at: Double(k) / 90).view(w: W, h: H, depthStrength: depth.strength, focus: depth.focus)
-                        let p = CGPoint(x: v.cx, y: v.cy); k == 0 ? r.move(to: p) : r.addLine(to: p)
-                    }
-                }.stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 2, dash: [5, 4])).shadow(radius: 1)
-                let kf = shot.keys[selected], kv = CameraFrame(x: kf.x, y: kf.y, zoom: kf.zoom, roll: kf.roll, yaw: kf.yaw, pitch: kf.pitch).view(w: W, h: H, depthStrength: depth.strength, focus: depth.focus)
-                Rectangle().stroke(Color.yellow, lineWidth: 2).frame(width: W / kv.zoom, height: H / kv.zoom).rotationEffect(.degrees(kf.roll)).position(x: kv.cx, y: kv.cy)
-                ForEach(Array(shot.keys.enumerated()), id: \.offset) { i, k in
-                    let v = CameraFrame(x: k.x, y: k.y, zoom: k.zoom, roll: k.roll, yaw: k.yaw, pitch: k.pitch).view(w: W, h: H, depthStrength: depth.strength, focus: depth.focus)
-                    ZStack {
-                        Circle().fill(i == selected ? Color.yellow : Color.white).frame(width: 28, height: 28).shadow(radius: 2)
-                        Text("\(i + 1)").font(.callout.weight(.bold)).foregroundStyle(.black)
-                    }.position(x: v.cx, y: v.cy)
-                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("route")).onChanged { g in
-                        onSelect(i)
-                        let hx = W / (2 * v.zoom), hy = H / (2 * v.zoom)
-                        let nx = hx >= W / 2 - 0.5 ? 0.5 : (g.location.x - hx) / (W - 2 * hx), ny = hy >= H / 2 - 0.5 ? 0.5 : (g.location.y - hy) / (H - 2 * hy)
-                        onMove(i, min(1, max(0, nx)), min(1, max(0, ny)))
-                    })
-                }
+/// Catches the scroll wheel while the pointer is over this spot (used to zoom the picture on the monitor).
+private struct ScrollZoomCatcher: NSViewRepresentable {
+    let onScroll: (Double) -> Void
+    func makeNSView(context: Context) -> NSView { let v = CatchView(); v.onScroll = onScroll; return v }
+    func updateNSView(_ v: NSView, context: Context) { (v as? CatchView)?.onScroll = onScroll }
+    final class CatchView: NSView {
+        var onScroll: ((Double) -> Void)?
+        private var monitor: Any?
+        override func viewDidMoveToWindow() {
+            if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+                guard let self, e.window === self.window else { return e }
+                let p = self.convert(e.locationInWindow, from: nil)
+                guard self.bounds.contains(p) else { return e }
+                self.onScroll?(Double(e.scrollingDeltaY)); return nil
             }
-            .coordinateSpace(name: "route").clipShape(RoundedRectangle(cornerRadius: 6))
-        }.aspectRatio(16.0 / 9.0, contentMode: .fit)
-        .help("The whole picture. The dashed line is the route of the camera, the yellow frame is what it sees at the chosen stop. If the picture is not zoomed in, there is nowhere to move: raise “How close” first.")
+        }
+        deinit { if let m = monitor { NSEvent.removeMonitor(m) } }
     }
 }

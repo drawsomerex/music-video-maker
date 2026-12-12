@@ -33,17 +33,19 @@ public struct CameraKey: Codable, Hashable {
     public var zoom = 1.0                 // how close (1 = the whole picture, up to 3×)
     public var roll = 0.0                 // tilt the picture, degrees (±10)
     public var yaw = 0.0, pitch = 0.0     // look round the 3D scene, degrees (±8; needs the 3D depth to be noticeable)
+    public var depthAmount = 1.0          // 0…1: how much of the picture's 3D shows at this stop (1 = all of the 3D amount chosen for the clip)
     public var dolly = 0.0                // 0…1: the lens widens as the camera moves in (the "vertigo" look; needs depth)
-    public var hold = 0.0                 // 0…0.8: the share of the next stretch the camera rests here
+    public var hold = 0.0                 // 0…0.8: the share of the next stretch the camera rests here (older projects)
+    public var holdSeconds = 0.0          // 0…120: seconds the camera rests here before it moves on (wins over `hold` when above 0)
     public var ease: CameraEase = .smooth
-    public init(t: Double = 0, x: Double = 0.5, y: Double = 0.5, zoom: Double = 1, roll: Double = 0, yaw: Double = 0, pitch: Double = 0, dolly: Double = 0, hold: Double = 0, ease: CameraEase = .smooth) {
-        self.t = t; self.x = x; self.y = y; self.zoom = zoom; self.roll = roll; self.yaw = yaw; self.pitch = pitch; self.dolly = dolly; self.hold = hold; self.ease = ease
+    public init(t: Double = 0, x: Double = 0.5, y: Double = 0.5, zoom: Double = 1, roll: Double = 0, yaw: Double = 0, pitch: Double = 0, dolly: Double = 0, hold: Double = 0, holdSeconds: Double = 0, depthAmount: Double = 1, ease: CameraEase = .smooth) {
+        self.depthAmount = depthAmount; self.holdSeconds = holdSeconds; self.t = t; self.x = x; self.y = y; self.zoom = zoom; self.roll = roll; self.yaw = yaw; self.pitch = pitch; self.dolly = dolly; self.hold = hold; self.ease = ease
     }
-    enum CodingKeys: String, CodingKey { case t, x, y, zoom, roll, yaw, pitch, dolly, hold, ease }
+    enum CodingKeys: String, CodingKey { case t, x, y, zoom, roll, yaw, pitch, dolly, hold, holdSeconds, depthAmount, ease }
     public init(from d: Decoder) throws {                        // every field is optional so a partial or newer file still opens
         let c = try d.container(keyedBy: CodingKeys.self)
         func num(_ k: CodingKeys, _ def: Double) -> Double { ((try? c.decodeIfPresent(Double.self, forKey: k)) ?? nil) ?? def }
-        t = num(.t, 0); x = num(.x, 0.5); y = num(.y, 0.5); zoom = num(.zoom, 1); roll = num(.roll, 0); yaw = num(.yaw, 0); pitch = num(.pitch, 0); dolly = num(.dolly, 0); hold = num(.hold, 0)
+        t = num(.t, 0); x = num(.x, 0.5); y = num(.y, 0.5); zoom = num(.zoom, 1); roll = num(.roll, 0); yaw = num(.yaw, 0); pitch = num(.pitch, 0); dolly = num(.dolly, 0); hold = num(.hold, 0); holdSeconds = num(.holdSeconds, 0); depthAmount = num(.depthAmount, 1)
         ease = ((try? c.decodeIfPresent(String.self, forKey: .ease)) ?? nil).flatMap(CameraEase.init(rawValue:)) ?? .smooth
         self = cleaned
     }
@@ -51,12 +53,12 @@ public struct CameraKey: Codable, Hashable {
         let k = cleaned
         var c = e.container(keyedBy: CodingKeys.self)
         try c.encode(k.t, forKey: .t); try c.encode(k.x, forKey: .x); try c.encode(k.y, forKey: .y); try c.encode(k.zoom, forKey: .zoom); try c.encode(k.roll, forKey: .roll)
-        try c.encode(k.yaw, forKey: .yaw); try c.encode(k.pitch, forKey: .pitch); try c.encode(k.dolly, forKey: .dolly); try c.encode(k.hold, forKey: .hold); try c.encode(k.ease.rawValue, forKey: .ease)
+        try c.encode(k.yaw, forKey: .yaw); try c.encode(k.pitch, forKey: .pitch); try c.encode(k.dolly, forKey: .dolly); try c.encode(k.hold, forKey: .hold); try c.encode(k.holdSeconds, forKey: .holdSeconds); try c.encode(k.depthAmount, forKey: .depthAmount); try c.encode(k.ease.rawValue, forKey: .ease)
     }
     public var cleaned: CameraKey {
         func f(_ v: Double, _ lo: Double, _ hi: Double, _ def: Double) -> Double { v.isFinite ? min(hi, max(lo, v)) : def }
         return CameraKey(t: f(t, 0, 1, 0), x: f(x, 0, 1, 0.5), y: f(y, 0, 1, 0.5), zoom: f(zoom, 1, 3, 1), roll: f(roll, -10, 10, 0), yaw: f(yaw, -8, 8, 0), pitch: f(pitch, -8, 8, 0),
-                         dolly: f(dolly, 0, 1, 0), hold: f(hold, 0, 0.8, 0), ease: ease)
+                         dolly: f(dolly, 0, 1, 0), hold: f(hold, 0, 0.8, 0), holdSeconds: f(holdSeconds, 0, 120, 0), depthAmount: f(depthAmount, 0, 1, 1), ease: ease)
     }
 }
 
@@ -164,6 +166,41 @@ public struct CameraShot: Codable, Hashable {
     /// True when the clip is one steady move whose end is dissolved into its start by the long video.
     public var blendSeconds: Double { repeatMode == .oneWayBlend ? min(blend, seconds / 3) : 0 }
 
+    // MARK: stops placed at exact times (the director's timeline)
+    /// When stop `i` happens, in seconds from the start of the clip.
+    public func time(of i: Int) -> Double { cleaned.keys[min(max(0, i), cleaned.keys.count - 1)].t * cleaned.seconds }
+    /// The stop's time moved to `sec` (kept between its neighbours, at least 0.2 s from each; the first stop stays at 0).
+    public func settingTime(_ i: Int, _ sec: Double) -> CameraShot {
+        var s = cleaned; guard s.keys.indices.contains(i), i > 0 else { return s }
+        let gap = 0.2 / s.seconds
+        let lo = s.keys[i - 1].t + gap, hi = i + 1 < s.keys.count ? s.keys[i + 1].t - gap : (repeatMode == .oneWayBlend ? 1 : 1 - gap)
+        if hi >= lo { s.keys[i].t = min(hi, max(lo, sec / s.seconds)) }
+        s.preset = nil; return s
+    }
+    /// A new stop at `sec`, with the camera exactly as it is there now.
+    public func addingStop(atSeconds sec: Double) -> (shot: CameraShot, index: Int) {
+        var s = cleaned
+        let u = min(0.98, max(0.01, sec / s.seconds)), f = CameraRig(s).frame(at: u)
+        var k = CameraKey(t: u, x: f.x, y: f.y, zoom: f.zoom, roll: f.roll, yaw: f.yaw, pitch: f.pitch, dolly: f.dolly, depthAmount: f.depthAmount, ease: s.smooth)
+        if let near = s.keys.firstIndex(where: { abs($0.t - u) < 0.2 / s.seconds }) { k.t = min(0.98, s.keys[near].t + 0.5 / s.seconds) }
+        s.keys.append(k); s.preset = nil; s = s.cleaned
+        return (s, s.keys.firstIndex { abs($0.t - k.t) < 1e-6 } ?? 0)
+    }
+    /// A copy of stop `i` half a second later (or in the next free gap).
+    public func duplicating(_ i: Int) -> (shot: CameraShot, index: Int) {
+        var s = cleaned; guard s.keys.indices.contains(i) else { return (s, 0) }
+        var k = s.keys[i]; k.t = min(0.98, k.t + 0.5 / s.seconds)
+        if i + 1 < s.keys.count, k.t >= s.keys[i + 1].t - 0.1 / s.seconds { k.t = (s.keys[i].t + s.keys[i + 1].t) / 2 }
+        s.keys.append(k); s.preset = nil; s = s.cleaned
+        return (s, s.keys.firstIndex { abs($0.t - k.t) < 1e-6 } ?? 0)
+    }
+    public func removingStop(_ i: Int) -> CameraShot {
+        var s = cleaned; guard s.keys.count > 2, s.keys.indices.contains(i) else { return s }
+        s.keys.remove(at: i); s.preset = nil; return s.cleaned
+    }
+    /// Changes the clip's length, keeping every stop at the same share of it (a stop at 40 % stays at 40 %).
+    public func withSeconds(_ sec: Double) -> CameraShot { var s = self; s.seconds = sec; return s.cleaned }
+
     // MARK: the older "dots"
     /// An older path of dots read as a shot: a smooth closed loop through the dots at the same time spacing. The dots' absolute positions (which the old clamp
     /// silently pulled back inside the picture) become positions in the legal range, so the first and middle frames look as they always did.
@@ -246,11 +283,11 @@ public struct CameraShot: Codable, Hashable {
 
 /// The camera at one moment, in plain numbers. `x`/`y` are positions in the legal range (see `CameraKey`).
 public struct CameraFrame: Equatable {
-    public var x = 0.5, y = 0.5, zoom = 1.0, roll = 0.0, yaw = 0.0, pitch = 0.0, dolly = 0.0
-    public init(x: Double = 0.5, y: Double = 0.5, zoom: Double = 1, roll: Double = 0, yaw: Double = 0, pitch: Double = 0, dolly: Double = 0) {
-        self.x = x; self.y = y; self.zoom = zoom; self.roll = roll; self.yaw = yaw; self.pitch = pitch; self.dolly = dolly
+    public var x = 0.5, y = 0.5, zoom = 1.0, roll = 0.0, yaw = 0.0, pitch = 0.0, dolly = 0.0, depthAmount = 1.0
+    public init(x: Double = 0.5, y: Double = 0.5, zoom: Double = 1, roll: Double = 0, yaw: Double = 0, pitch: Double = 0, dolly: Double = 0, depthAmount: Double = 1) {
+        self.depthAmount = depthAmount; self.x = x; self.y = y; self.zoom = zoom; self.roll = roll; self.yaw = yaw; self.pitch = pitch; self.dolly = dolly
     }
-    public var isFinite: Bool { [x, y, zoom, roll, yaw, pitch, dolly].allSatisfy { $0.isFinite } }
+    public var isFinite: Bool { [x, y, zoom, roll, yaw, pitch, dolly, depthAmount].allSatisfy { $0.isFinite } }
 
     /// Where the camera really looks on a canvas of `w`×`h` (in canvas pixels), with the zoom raised just enough that the view never leaves the picture (a tilt or a
     /// turn needs a little extra room), and the middle of the view moved so that the whole view stays inside.
@@ -286,7 +323,7 @@ public struct CameraRig {
         let s = shot.cleaned
         self.shot = s; keys = s.keys; closed = s.repeatMode != .oneWayBlend
     }
-    private func vec(_ k: CameraKey) -> [Double] { [k.x, k.y, log(k.zoom), k.roll, k.yaw, k.pitch, k.dolly] }
+    private func vec(_ k: CameraKey) -> [Double] { [k.x, k.y, log(k.zoom), k.roll, k.yaw, k.pitch, k.dolly, k.depthAmount] }
     private func ease(_ s: Double, _ e: CameraEase) -> Double {
         let s = min(1, max(0, s))
         switch e { case .flow: return s; case .smooth: return s * s * (3 - 2 * s); case .soft: return s * s * s * (s * (s * 6 - 15) + 10) }
@@ -294,6 +331,20 @@ public struct CameraRig {
 
     /// The camera `u` of the way through the shot. A closed move (back and forth, endless) repeats every 1; a one-way move runs from u = 0 to u = 1.
     public func frame(at u: Double) -> CameraFrame {
+        var f = baseFrame(at: u)
+        guard let sway = autoSway(at: u) else { return f }
+        f.yaw = min(8, max(-8, f.yaw + sway.yaw)); f.pitch = min(8, max(-8, f.pitch + sway.pitch)); return f
+    }
+    /// With 3D on, a move that never turns the camera (a plain push-in, for one) would show no depth at all, because 3D only shows when the camera slides or turns.
+    /// So such a move gets a small automatic sideways sway that starts and ends at rest (so the clip still loops). Moves with their own turns are left alone.
+    public var swaysAutomatically: Bool { shot.depth.strength > 0 && keys.allSatisfy { $0.yaw == 0 && $0.pitch == 0 } }
+    public func autoSway(at u: Double) -> (yaw: Double, pitch: Double)? {
+        guard swaysAutomatically else { return nil }
+        let uu = closed ? (u.isFinite ? u - u.rounded(.down) : 0) : min(1, max(0, u.isFinite ? u : 0))
+        let a = 2 + 4 * min(1, shot.depth.strength), w = closed ? sin(2 * .pi * uu) : sin(.pi * uu)
+        return (a * w, 0.25 * a * w)
+    }
+    private func baseFrame(at u: Double) -> CameraFrame {
         let n = keys.count
         let u = u.isFinite ? u : 0
         let uu = closed ? u - u.rounded(.down) : min(1, max(0, u))
@@ -308,10 +359,11 @@ public struct CameraRig {
         let span = max(1e-9, t1 - t0)
         var s = (uu - t0) / span
         let endless = shot.repeatMode == .endless
-        let hold = endless ? 0 : keys[i].hold
+        let holdFrac = keys[i].holdSeconds > 0 ? min(0.95, keys[i].holdSeconds / max(1e-6, span * shot.seconds)) : keys[i].hold
+        let hold = endless ? 0 : holdFrac
         s = hold >= 1 ? 0 : min(1, max(0, (s - hold) / (1 - hold)))
         let kind: CameraEase = endless ? .flow : keys[i].ease
-        var out = [Double](repeating: 0, count: 7)
+        var out = [Double](repeating: 0, count: 8)
         if kind == .flow && n > 2 || (kind == .flow && closed) {
             // a smooth curve through the stops (Catmull-Rom with uneven spacing in time); the first and last stops of a one-way move have the chord as their slope
             func tangent(_ j: Int) -> [Double] {
@@ -327,17 +379,17 @@ public struct CameraRig {
             }
             let m0 = tangent(i), m1 = tangent(i + 1)
             let s2 = s * s, s3 = s2 * s
-            for d in 0..<7 {
+            for d in 0..<8 {
                 out[d] = (2 * s3 - 3 * s2 + 1) * a[d] + (s3 - 2 * s2 + s) * span * m0[d] + (-2 * s3 + 3 * s2) * b[d] + (s3 - s2) * span * m1[d]
             }
         } else {
             let e = ease(s, kind)
-            for d in 0..<7 { out[d] = a[d] + (b[d] - a[d]) * e }
+            for d in 0..<8 { out[d] = a[d] + (b[d] - a[d]) * e }
         }
         return resolve(out)
     }
     private func resolve(_ v: [Double]) -> CameraFrame {
-        CameraFrame(x: min(1, max(0, v[0])), y: min(1, max(0, v[1])), zoom: min(3, max(1, exp(v[2]))), roll: min(10, max(-10, v[3])), yaw: min(8, max(-8, v[4])), pitch: min(8, max(-8, v[5])), dolly: min(1, max(0, v[6])))
+        CameraFrame(x: min(1, max(0, v[0])), y: min(1, max(0, v[1])), zoom: min(3, max(1, exp(v[2]))), roll: min(10, max(-10, v[3])), yaw: min(8, max(-8, v[4])), pitch: min(8, max(-8, v[5])), dolly: min(1, max(0, v[6])), depthAmount: min(1, max(0, v[7])))
     }
     /// How many frames the clip has at `fps`, and the moment of each.
     public func frameCount(fps: Int) -> Int { max(2, Int((shot.seconds * Double(fps)).rounded())) }

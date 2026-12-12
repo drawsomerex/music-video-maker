@@ -4,12 +4,12 @@ import SwiftUI
 import MVCore
 
 enum CameraDemoKind: Hashable {
-    case how_far, how_slow, how_smooth(CameraEase), closer, tilt, look, how3D, keepStill, repeatMode(CameraRepeat), dolly
+    case how_far, how_slow, how_smooth(CameraEase), closer, tilt, look, how3D, keepStill, repeatMode(CameraRepeat), dolly, timeline, hold
 
     var title: String {
         switch self {
         case .how_far: "How far"; case .how_slow: "How slow"; case .how_smooth: "How smooth"; case .closer: "How close"; case .tilt: "Tilt the picture"
-        case .look: "Look up, down and sideways"; case .how3D: "How 3D"; case .keepStill: "Keep this still"; case .repeatMode(let r): r.title; case .dolly: "Vertigo zoom"
+        case .look: "Look up, down and sideways"; case .how3D: "How 3D"; case .keepStill: "Keep this still"; case .repeatMode(let r): r.title; case .dolly: "Vertigo zoom"; case .timeline: "Stops on the timeline"; case .hold: "Stay here"
         }
     }
     var words: String {
@@ -23,6 +23,8 @@ enum CameraDemoKind: Hashable {
         case .how3D: "More 3D pulls the picture apart in depth: near things slide further than far things when the camera moves."
         case .keepStill: "The depth you choose stays put while nearer things slide one way and farther things the other."
         case .repeatMode(let r): r.explanation
+        case .timeline: "Each numbered stop is a moment you choose. Press “Add a stop here” to put one where the playhead is, drag it left or right to choose exactly when it happens, then change how close the camera is at that stop. Between stops the camera glides."
+        case .hold: "The camera stays perfectly still at this stop for the number of seconds you choose, and then moves on to the next stop."
         case .dolly: "The camera moves in while the lens widens, so the middle stays the same size and the background stretches."
         }
     }
@@ -119,6 +121,35 @@ private func draw(_ kind: CameraDemoKind, _ ctx: GraphicsContext, _ size: CGSize
         let note: String
         switch kind { case .keepStill: note = "The middle hill stays put; near and far slide the other ways"; case .how3D: note = "More 3D: near and far slide further apart"; default: note = "Near things slide more than far things" }
         c.draw(Text(note).font(.caption.bold()).foregroundColor(.white), at: CGPoint(x: wide.midX, y: wide.maxY + 12))
+    case .timeline:
+        // 10 s loop: add a stop (0-3), drag it (3-6), then make it closer (6-9)
+        let ph = t.truncatingRemainder(dividingBy: 10)
+        let mon = CGRect(x: size.width * 0.28, y: 8, width: size.width * 0.44, height: size.height * 0.5)
+        var m = c; m.clip(to: Path(mon)); cartoon(&m, mon, shift: 0)
+        let zoomNow = ph < 6 ? 1.0 : 1.0 + 0.9 * smoothstep((ph - 6) / 2.2)
+        c.stroke(framePath(mon, zoomNow, 0.5, 0.5), with: .color(yellow), lineWidth: 3)
+        let bar = CGRect(x: 24, y: size.height - 40, width: size.width - 48, height: 6)
+        c.fill(Path(roundedRect: bar, cornerRadius: 3), with: .color(.gray.opacity(0.55)))
+        for i in 0...6 { let x = bar.minX + bar.width * Double(i) / 6; var tick = Path(); tick.move(to: CGPoint(x: x, y: bar.maxY + 3)); tick.addLine(to: CGPoint(x: x, y: bar.maxY + 9)); c.stroke(tick, with: .color(.white.opacity(0.6)), lineWidth: 1) }
+        func stop(_ x: Double, _ n: Int, _ op: Double) {
+            let r = CGRect(x: x - 11, y: bar.midY - 11, width: 22, height: 22)
+            c.fill(Path(ellipseIn: r), with: .color(yellow.opacity(op))); c.draw(Text("\(n)").font(.caption.bold()).foregroundColor(.black.opacity(op)), at: CGPoint(x: x, y: bar.midY))
+        }
+        stop(bar.minX, 1, 1)
+        let x2 = bar.minX + bar.width * (ph < 3 ? 0.4 : 0.4 + 0.3 * smoothstep((ph - 3) / 2.5))
+        if ph > 1.2 { stop(x2, 2, min(1, (ph - 1.2) / 0.5)) }
+        let note = ph < 3 ? "1. Add a stop" : ph < 6 ? "2. Drag it to the right moment" : "3. Make the camera closer there"
+        c.draw(Text(note).font(.caption.bold()).foregroundColor(.white), at: CGPoint(x: size.width / 2, y: mon.maxY + 16))
+        if ph > 3 && ph < 6 { c.draw(Text(Image(systemName: "hand.point.up.left.fill")).foregroundColor(.white), at: CGPoint(x: x2 + 8, y: bar.midY + 18)) }
+    case .hold:
+        let bar = CGRect(x: 24, y: size.height / 2, width: size.width - 48, height: 8)
+        c.fill(Path(roundedRect: bar, cornerRadius: 4), with: .color(.gray.opacity(0.55)))
+        let ph = (t / 8).truncatingRemainder(dividingBy: 1)
+        let holdEnd = 0.4, moveEnd = 0.8
+        let pos = ph < holdEnd ? 0.1 : (ph < moveEnd ? 0.1 + 0.8 * smoothstep((ph - holdEnd) / (moveEnd - holdEnd)) : 0.9)
+        c.fill(Path(roundedRect: CGRect(x: bar.minX + bar.width * 0.1, y: bar.minY - 5, width: bar.width * 0.3, height: 18), cornerRadius: 4), with: .color(.orange.opacity(0.5)))
+        c.draw(Text("stays still").font(.caption).foregroundColor(.white), at: CGPoint(x: bar.minX + bar.width * 0.25, y: bar.minY - 20))
+        c.fill(Path(ellipseIn: CGRect(x: bar.minX + bar.width * pos - 11, y: bar.midY - 11, width: 22, height: 22)), with: .color(yellow))
     case .dolly:
         let wide = CGRect(x: 8, y: 8, width: size.width - 16, height: size.height - 34)
         let z = 1 + 0.3 * pingpong(t, 5)

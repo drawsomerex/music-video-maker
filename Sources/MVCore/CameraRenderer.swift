@@ -171,7 +171,7 @@ public final class CameraRenderer {
             pass.depthAttachment.texture = dt; pass.depthAttachment.loadAction = .clear; pass.depthAttachment.storeAction = .dontCare; pass.depthAttachment.clearDepth = 1
             guard let enc = cb.makeRenderCommandEncoder(descriptor: pass) else { return false }
             let W = scene.canvasW, H = scene.canvasH
-            let strength = scene.hasDepth ? s.strength : 0
+            let strength = scene.hasDepth ? s.strength * layer.frame.depthAmount : 0
             let v = layer.frame.view(w: W, h: H, depthStrength: strength, focus: s.focus)
             let dolly = layer.frame.dolly * (scene.hasDepth ? 1 : 0)
             var u = Uniforms(canvas: SIMD2(Float(W), Float(H)), fitOrigin: SIMD2(Float(scene.fit.minX), Float(scene.fit.minY)), fitSize: SIMD2(Float(scene.fit.width), Float(scene.fit.height)),

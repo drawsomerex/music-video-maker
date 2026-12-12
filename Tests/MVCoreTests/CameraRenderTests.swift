@@ -63,6 +63,32 @@ final class CameraRenderTests: XCTestCase {
         }
         XCTAssertTrue(bad.isEmpty, "black shows at the edge (preset at pixel: frames out of 24): \(bad.sorted { $0.key < $1.key })")
     }
+    func testMakeItThreeDChangesEvenAPlainPushIn() throws {
+        let w = 1600, h = 900
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(gray: 0.1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(CGRect(x: 380, y: 0, width: 40, height: h)); ctx.fill(CGRect(x: 1180, y: 0, width: 40, height: h))
+        var d = [UInt16](repeating: 0, count: 64 * 36); for y in 0..<36 { for x in 0..<64 { d[y * 64 + x] = x < 32 ? 0 : 65535 } }
+        let (r, sc) = try sceneAndRenderer(DepthMap(width: 64, height: 36, pixels: d), img: ctx.makeImage()!)
+        func centre(_ px: [UInt8], _ lo: Int, _ hi: Int) -> Double {
+            var s = 0.0, n = 0.0
+            for x in lo..<hi { let v = Double(px[(90 * 480 + x) * 4 + 1]); if v > 128 { s += Double(x) * v; n += v } }
+            return n > 0 ? s / n : -1
+        }
+        var off = CameraShot.preset(.pushIn, amount: 0.5, smooth: .smooth); off.depth = CameraDepth(strength: 0, focus: 0, source: "light")
+        var on = off; on.depth.strength = 0.5
+        XCTAssertFalse(CameraRig(off).swaysAutomatically); XCTAssertTrue(CameraRig(on).swaysAutomatically)
+        var own = on; own.keys[1].yaw = 3; XCTAssertFalse(CameraRig(own).swaysAutomatically, "a move with its own turns is left alone")
+        let u = 0.5
+        let a = try XCTUnwrap(r.pixels(sc, depth: off.depth, layers: [.init(CameraRig(off).frame(at: u))], width: 480, height: 180))
+        let b = try XCTUnwrap(r.pixels(sc, depth: on.depth, layers: [.init(CameraRig(on).frame(at: u))], width: 480, height: 180))
+        let far = centre(b, 40, 200) - centre(a, 40, 200), near = centre(b, 280, 440) - centre(a, 280, 440)
+        print("3D on vs off, plain push-in at the middle (480 px wide frame): far bar moved \(far) px, near bar moved \(near) px, difference \(abs(near - far)) px")
+        XCTAssertGreaterThan(abs(near - far), 3, "near and far must shift differently when 3D is on")
+        XCTAssertNotEqual(hash(a), hash(b))
+        for x in [0.0, 1.0] { XCTAssertEqual(CameraRig(on).autoSway(at: x)?.yaw ?? 1, 0, accuracy: 1e-9, "the sway starts and ends at rest") }
+    }
+
     func testNearThingsMoveMoreThanFarThingsWhenTheCameraOrbits() throws {
         // left half far (0), right half near (1); the picture is a single bright vertical bar in each half
         let w = 1600, h = 900

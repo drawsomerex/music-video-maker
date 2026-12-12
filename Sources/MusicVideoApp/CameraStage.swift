@@ -9,6 +9,7 @@ import MVCore
 @MainActor
 final class CameraStage: ObservableObject {
     @Published var playing = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    @Published var flatPreview = false              // the A/B check: show the same move without the 3D
     @Published var fast = false                     // watch 5 times faster
     @Published var joinMode = false                 // loop the last seconds into the first seconds, to look at the join
     @Published var ready = false                    // the picture is on the graphics chip
@@ -148,7 +149,7 @@ struct CameraMonitor: NSViewRepresentable {
             MainActor.assumeIsolated {
                 stage.tick(now: CACurrentMediaTime())
                 guard let r = CameraRenderer.shared, let sc = stage.scene, let drawable = view.currentDrawable else { return }
-                if r.draw(sc, depth: stage.shot.depth, layers: stage.layers(at: stage.currentTau), target: drawable.texture) { r.present(drawable) }
+                if r.draw(sc, depth: { var d = stage.shot.depth; if stage.flatPreview { d.strength = 0 }; return d }(), layers: stage.layers(at: stage.currentTau), target: drawable.texture) { r.present(drawable) }
             }
         }
     }
