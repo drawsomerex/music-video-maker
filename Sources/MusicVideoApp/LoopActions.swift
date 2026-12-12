@@ -375,15 +375,52 @@ extension AppModel {
     }
     func loopSetTrim(start: Double, end: Double?) {
         guard let c = loopProject?.clip else { return }
-        editLoop { $0.trims[c] = ClipTrim(start: start, end: end, blend: $0.trims[c]?.blend, clean: $0.trims[c]?.clean) }
+        editLoop { let o = $0.trims[c]; $0.trims[c] = ClipTrim(start: start, end: end, blend: o?.blend, clean: o?.clean, hardCut: o?.hardCut) }     // the ghost check is made again below
+        loopRefreshSoon(c)
+    }
+    /// How long the end dissolves into the start: `seconds` (nil = the app's usual), or a hard cut (no dissolve). The ghost check is made again.
+    func loopSetBlend(seconds: Double?, hardCut: Bool) {
+        guard let c = loopProject?.clip else { return }
+        editLoop { var t = $0.trims[c] ?? ClipTrim(); t.blend = seconds; t.hardCut = hardCut ? true : nil; t.subject = nil; t.ghostRisk = nil; t.ghostLeft = nil; $0.trims[c] = t }
+        loopRefreshSoon(c)
+    }
+    /// Leaves out a bad stretch (a flip, a jump, a bird that crosses the picture): the loop is made from the longer good part either side of it, and the
+    /// best join inside that part is found (the same machinery as a clip with a flip: the good part is kept as the clip's clean part).
+    func loopCutOut(from: Double, to: Double) {
+        guard let c = loopProject?.clip, to > from + 0.05 else { return }
+        runLoop("Leaving out \(String(format: "%.1f", from))–\(String(format: "%.1f", to)) s and finding the best loop…") { p, d in
+            let q = await Task.detached(priority: .userInitiated) { () -> LoopProject in
+                var q = p
+                let url = d.appendingPathComponent(c)
+                let len = CMTimeGetSeconds(AVURLAsset(url: url).duration)
+                let before = from, after = max(0, len - to)
+                let within = before >= after ? ClipTrim(start: 0, end: from) : ClipTrim(start: to, end: len >= 0 ? len : nil)
+                if let r = LoopVideo.bestLoop(url, within: within) { q.trims[c] = r.trim; q.loopScores[c] = r.score; q.loopDrift[c] = r.share }
+                q.clipWarning = "Left out \(String(format: "%.1f", from))–\(String(format: "%.1f", to)) seconds of the clip. The loop uses the longer good part (\(String(format: "%.1f", q.trims[c]?.start ?? 0))–\(String(format: "%.1f", q.trims[c]?.end ?? len)) s)."
+                LoopVideo.save(q, d); return q }.value
+            try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim); return q }
+    }
+    /// A short video of just the join (the end of the loop running into its start), made by the same painter as the loop preview, the long video and the Shorts.
+    func loopJoinPreview() async -> URL? {
+        guard let p = loopProject, let c = p.clip, let d = loopDir else { return nil }
+        let out = d.appendingPathComponent("join-" + (c as NSString).deletingPathExtension + ".mp4"), trim = p.trims[c] ?? ClipTrim()
+        do { try await LoopVideo.makeJoinPreview(clip: d.appendingPathComponent(c), output: out, trim: trim); return out } catch { return nil }
+    }
+    /// A moment after you stop changing the markers or the blend: the join is rated and checked for ghosts again, then the preview is made again.
+    func loopRefreshSoon(_ c: String) {
         loopPreviewTask?.cancel()
         loopPreviewTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 900_000_000)
             guard !Task.isCancelled, let self, let p = self.loopProject, let d = self.loopDir else { return }
-            // the rating for the part you chose
+            // the rating and the ghost check for the part you chose
             let rated = await Task.detached(priority: .userInitiated) { var q = p; LoopVideo.rateLoop(&q, clip: c, dir: d); return q }.value
             guard !Task.isCancelled else { return }
-            self.editLoop { $0.loopScores[c] = rated.loopScores[c]; $0.loopDrift[c] = rated.loopDrift[c] }
+            self.editLoop {
+                $0.loopScores[c] = rated.loopScores[c]; $0.loopDrift[c] = rated.loopDrift[c]
+                if var t = $0.trims[c], let r = rated.trims[c], t.start == r.start, t.end == r.end, t.blend == r.blend, t.hardCut == r.hardCut {
+                    t.subject = r.subject; t.ghostRisk = r.ghostRisk; t.ghostLeft = r.ghostLeft; $0.trims[c] = t          // unless you moved something meanwhile
+                }
+            }
             while self.loopJob != nil { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return } }
             self.loopMakePreview(c)
         }

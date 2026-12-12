@@ -1,6 +1,7 @@
 import XCTest
 import AVFoundation
 import CoreGraphics
+import AppKit
 @testable import MVCore
 
 /// Ghosts at the loop's join: a moving bird shows twice in a plain dissolve; clouds do not count as a subject; the bird is kept out of the slow
@@ -175,5 +176,32 @@ final class LoopGhostTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ClipTrim.self, from: JSONEncoder().encode(good)), good)
         XCTAssertEqual(LoopGhost.cells(good.subject)?.reduce(0, +), 1)
         XCTAssertNil(LoopGhost.cells("not a mask"))
+    }
+
+    /// Evidence for the owner: the join before and after, written as PNGs when GHOST_OUT names a folder (otherwise skipped).
+    func testWriteTheJoinFramesBeforeAndAfter() throws {
+        guard let out = ProcessInfo.processInfo.environment["GHOST_OUT"] else { throw XCTSkip("GHOST_OUT not set") }
+        try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+        for (name, speed, slides) in [("bird-over-clouds", 6.0, false), ("bird-over-sliding-sky", 40.0, true)] {
+            let u = try clip(.flying, speed: speed, slides: slides)
+            var after = join; let r = try XCTUnwrap(LoopGhost.check(u, trim: after, useVision: true)); after.subject = r.subject
+            var m = after; m.subject = nil
+            let before = LoopVideo.LoopPainter(clip: u, W: 480, H: 270, title: nil, trim: m, sharpen: false)
+            let fixed = LoopVideo.LoopPainter(clip: u, W: 480, H: 270, title: nil, trim: after, sharpen: false)
+            let b = before.blend
+            if let sj = fixed.blend?.subject { for row in 8..<19 { print(String(sj[(row * 48)..<(row * 48 + 48)].map { $0 > 0.5 ? "#" : "." })) }; print("alpha A cell u=0.4:", fixed.blend!.alpha(cell: 13 * 48 + 9, at: 0.4), "u=-0.5", fixed.blend!.alpha(cell: 13 * 48 + 9, at: -0.5)) }
+            print(String(format: "%@: risk %.2f -> %.2f; slow dissolve %.1f s, share %.2f", name, r.risk, r.left, b?.slowSeconds ?? 0, b?.share ?? 0))
+            // a contact sheet: rows = before / after, columns = moments around the join
+            let moments = [-0.8, 0.0, 0.4, 0.8, 1.2, 2.0]
+            var sheet = [UInt8](repeating: 0, count: 480 * moments.count * 270 * 2 * 4)
+            let W = 480 * moments.count, H = 270 * 2
+            let ctx = CGContext(data: &sheet, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            for (row, painter) in [before, fixed].enumerated() { for (col, u) in moments.enumerated() {
+                ctx.saveGState(); ctx.translateBy(x: CGFloat(col * 480), y: CGFloat((1 - row) * 270)); painter.drawLoop(u < 0 ? painter.period + u : u, ctx: ctx); ctx.restoreGState()
+            } }
+            let img = ctx.makeImage()!
+            let rep = NSBitmapImageRep(cgImage: img)
+            try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out + "/join-" + name + ".png"))
+        }
     }
 }

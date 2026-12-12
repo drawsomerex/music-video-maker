@@ -54,7 +54,25 @@ public enum LoopGhost {
             for dy in -1...1 { for dx in -1...1 { s += diff[(y + dy) * dw + x + dx] } }
             on[y * dw + x] = s / 9 > 12 && (vision == nil || vision![y * dw + x] > 0.4)
         } }
-        // keep compact patches only
+        return compact(on)
+    }
+    /// The squares (96 × 54) where the end of the loop and its beginning differ strongly in a compact patch. This also finds a bird that rests at one end
+    /// of the join and is somewhere else at the other. When Vision found what stands out, the patch must be on it (and may be fainter); without it the
+    /// difference must be strong. Large areas (weather, water) and specks are not patches.
+    static func differences(_ a: Picture, _ b: Picture) -> [Bool] {
+        let n = dw * dh
+        let v: [Float]? = (a.vision != nil || b.vision != nil) ? (0..<n).map { max(a.vision?[$0] ?? 0, b.vision?[$0] ?? 0) } : nil
+        var on = [Bool](repeating: false, count: n)
+        for y in 1..<(dh - 1) { for x in 1..<(dw - 1) {
+            var s: Float = 0
+            for dy in -1...1 { for dx in -1...1 { let i = (y + dy) * dw + x + dx; s += abs(a.grey[i] - b.grey[i]) } }
+            let d = s / 9; on[y * dw + x] = d > 60 || (d > 40 && v != nil && v![y * dw + x] > 0.4)         // a strong difference always counts; a weaker one only where Vision sees a subject
+        } }
+        return compact(on)
+    }
+    /// Keeps only patches of connected squares that are the size of a subject.
+    static func compact(_ on: [Bool]) -> [Bool] {
+        let n = dw * dh
         var seen = [Bool](repeating: false, count: n), keep = [Bool](repeating: false, count: n)
         for start in 0..<n where on[start] && !seen[start] {
             var stack = [start], patch: [Int] = [], minX = dw, maxX = 0
@@ -66,8 +84,7 @@ public enum LoopGhost {
                     if xx >= 0, xx < dw, yy >= 0, yy < dh, on[yy * dw + xx], !seen[yy * dw + xx] { seen[yy * dw + xx] = true; stack.append(yy * dw + xx) }
                 }
             }
-            let share = Double(patch.count) / Double(n)
-            if patch.count >= 6, share <= 0.12, Double(maxX - minX + 1) / Double(dw) <= 0.45 { for c in patch { keep[c] = true } }
+            if patch.count >= 6, Double(patch.count) / Double(n) <= 0.12, Double(maxX - minX + 1) / Double(dw) <= 0.45 { for c in patch { keep[c] = true } }
         }
         return keep
     }
@@ -106,14 +123,14 @@ public enum LoopGhost {
     }
 
     // MARK: how much shows twice
-    /// One moment of the join: the subject's squares in the end of the loop and in its beginning, `u` seconds from the start point.
-    struct Moment { var u: Double; var late: [Bool]; var early: [Bool] }
-    /// "Cell-seconds shown twice": for every square where the subject is in one picture and not the other, how much both pictures are on screen
-    /// (4·a·(1−a), most when half and half), added up over the moments.
+    /// One moment of the join: the squares where the end of the loop and its beginning differ by a compact patch (a bird at one place in one and elsewhere
+    /// in the other, or only in one), `u` seconds from the start point.
+    struct Moment { var u: Double; var differ: [Bool] }
+    /// "Cell-seconds shown twice": for every such square, how much both pictures are on screen (4·a·(1−a), most when half and half), added up over the moments.
     static func exposure(_ moments: [Moment], blend: LoopBlend, step: Double) -> Double {
         var total = 0.0
         for m in moments {
-            for x in 0..<G where m.late[x] != m.early[x] { let a = blend.alpha(cell: x, at: m.u); total += 4 * a * (1 - a) * step }
+            for x in 0..<G where m.differ[x] { let a = blend.alpha(cell: x, at: m.u); total += 4 * a * (1 - a) * step }
         }
         return total
     }
@@ -132,19 +149,20 @@ public enum LoopGhost {
         guard length.isFinite, length > 1 else { return nil }
         var plain = trim; plain.subject = nil; plain.ghostRisk = nil; plain.ghostLeft = nil
         let (s, P, f) = LoopVideo.loopTimes(plain, length: length)
-        let step = 0.5
+        let step = 0.25
         // the pictures around the join: from up to 3 s before the start point to 3 s after the dissolve, on both sides
         let cs = max(0, trim.clean?.first ?? 0), ce = min(length - 0.05, trim.clean?.last ?? length)
         var us: [Double] = []
         var u = -3.0
         while u <= f + 3 + 1e-9 { if s + u >= cs, s + P + u <= ce { us.append(u) }; u += step }
         guard us.count >= 2 else { return Report(subject: nil, risk: 0, left: 0) }
-        let early = subjects(pictures(url, at: us.map { s + $0 }, useVision: useVision))
-        let late = subjects(pictures(url, at: us.map { s + P + $0 }, useVision: useVision))
+        let early = pictures(url, at: us.map { s + $0 }, useVision: useVision)
+        let late = pictures(url, at: us.map { s + P + $0 }, useVision: useVision)
         guard early.count == us.count, late.count == us.count else { return nil }
-        let moments = us.indices.map { Moment(u: us[$0], late: late[$0], early: early[$0]) }
+        let moments = us.indices.map { Moment(u: us[$0], differ: halve(differences(late[$0], early[$0]))) }
         var union = [Bool](repeating: false, count: G)
-        for m in moments { for x in 0..<G where (m.late[x] || m.early[x]) && m.u > -1.5 && m.u < f + 1.5 { union[x] = true } }
+        for m in moments { for x in 0..<G where m.differ[x] && m.u > -1.5 && m.u < f + 1.5 { union[x] = true } }
+        union = closeGaps(union)             // a subject that crosses the picture leaves gaps between the places it was seen: fill them
         // weather and water are not a subject: anything covering a quarter of the picture is left alone
         if union.filter({ $0 }).count > G / 4 { union = [Bool](repeating: false, count: G) }
         guard let code = encode(union) else { return Report(subject: nil, risk: 0, left: 0) }
@@ -153,6 +171,21 @@ public enum LoopGhost {
         let after = LoopVideo.loopBlend(url, trim: fixed) ?? before
         let r = risk(exposure(moments, blend: before, step: step)), l = risk(exposure(moments, blend: after, step: step))
         return Report(subject: code, risk: r, left: l)
+    }
+
+    /// Fills short gaps (up to 8 squares) between marked squares along each row and column, so the path of a fast subject is one piece.
+    static func closeGaps(_ m: [Bool], maxGap: Int = 8) -> [Bool] {
+        var out = m
+        func fill(_ idx: [Int]) {
+            var last: Int?
+            for (k, i) in idx.enumerated() where m[i] {
+                if let l = last, k - l > 1, k - l - 1 <= maxGap { for j in (l + 1)..<k { out[idx[j]] = true } }
+                last = k
+            }
+        }
+        for y in 0..<gh { fill((0..<gw).map { y * gw + $0 }) }
+        for x in 0..<gw { fill((0..<gh).map { $0 * gw + x }) }
+        return out
     }
 
     /// Squares where a moving subject appears anywhere in the clip (checked about once a second): the best-loop search counts differences there more,

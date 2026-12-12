@@ -463,6 +463,9 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                             .help("Searches the clip for the start and end that match most closely and moves the markers there (it is done automatically for every new clip).")
                     }
                 }
+                if let c = p.clip, let u = model.loopFile(c), moveStyle == 0 {
+                    GhostPanel(p: p, clip: c, fileURL: u, working: working).id(c)
+                }
                 if let c = p.clip, let u = model.loopFile(c) {
                     let sourceLength = CMTimeGetSeconds(AVURLAsset(url: u).duration)
                     let times = LoopVideo.loopTimes(p.trim, length: sourceLength.isFinite ? sourceLength : 15)
