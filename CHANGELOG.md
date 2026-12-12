@@ -4,6 +4,8 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+
+## [2.0.17] - 2026-12-12
 - Report a problem is back: it now sends the report to the author's own Google Sheet (one row per report, with the app version and Mac type) and emails an alert. No account or password is needed, and your songs, lyrics, files and keys are never sent.
 - Looping videos: **ghosts at the join fixed.** Where a clip repeats, a bird or animal that moves used to show twice, see-through, for seconds. The app now looks for a moving subject near the join (Apple Vision plus a comparison of the pictures either side), keeps it out of the slow "drifting clouds" blend and gives it its own very short blend, so it no longer looks see-through. Clouds and water are blended exactly as before, and a loop with no moving subject is drawn exactly as before. The same blend is used by the loop preview, the long video, the scene changes and the Shorts, so what you preview is what you get.
 - Looping videos: the best-loop search now prefers a join where a moving subject is out of the way or still, and no longer lengthens the blend for a bad join when the cause is a moving subject.
