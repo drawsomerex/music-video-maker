@@ -175,7 +175,7 @@ struct NewScenesStage: View {
                     Button { model.loopPreview(.change) } label: { Text("▷ The change").fixedSize() }.buttonStyle(.classicalSmall)
                     Button { model.loopPreview(.end) } label: { Text("▷ The end").fixedSize() }.buttonStyle(.classicalSmall)
                     Spacer()
-                }.disabled(working || !slots.contains { $0.clip != nil } || p.tracks.isEmpty)
+                }.disabled(working || !slots.contains { $0.clip != nil })
                 CLink(title: p.picture == nil ? "Add a picture from my Mac…" : "Use another picture from my Mac…") { model.loopChoosePicture() }.disabled(working)
                     .help("Uses a picture of your own as this scene's picture (or drop one on the scene). A square album cover gets black bars, free.")
                 if p.picture == nil, selectedIndex > 0, slots[..<selectedIndex].contains(where: { $0.picture != nil }) {
@@ -258,7 +258,7 @@ struct NewScenesStage: View {
             let b = LoopVideo.blankSlots(p)
             Text(b.blank == 0 ? "\(b.total) scene\(b.total == 1 ? "" : "s"), every one has a clip" : "\(b.blank) of \(b.total) scene\(b.total == 1 ? " has" : "s have") no clip yet").font(Classical.body(12)).foregroundStyle(b.blank == 0 ? Classical.neutral700 : Classical.accent800)
         } right: {
-            Button { model.loopPreview(.start) } label: { Text("▷ Preview") }.buttonStyle(.classical).disabled(working || !slots.contains { $0.clip != nil } || p.tracks.isEmpty)
+            Button { model.loopPreview(.start) } label: { Text("▷ Preview") }.buttonStyle(.classical).disabled(working || !slots.contains { $0.clip != nil })
             Button("Continue to Shorts →") { nd.route = .shorts }.buttonStyle(.classicalPrimary)
         }
     }

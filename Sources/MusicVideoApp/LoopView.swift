@@ -134,10 +134,10 @@ struct LoopView: View {
             VStack(alignment: .trailing, spacing: 3) {
                 HStack(spacing: 8) {
                     Button { model.loopDirectorPlan() } label: { Label("Plan with the director…", systemImage: "person.crop.rectangle.stack") }
-                        .disabled(working || p.tracks.isEmpty)
+                        .disabled(working)
                         .help("The director suggests the scenes, then you see and change its choices (brightness, style, weather, time of day, quality, the picture to base it on, how many scenes) and can change or remove each scene. Nothing is drawn until you approve.")
                     Button { model.loopAutoAsk() } label: { Label("Make it all automatically (≈ \(OpenRouter.formatUSD(model.loopAutoPrice)))", systemImage: "wand.and.stars") }
-                        .buttonStyle(.borderedProminent).disabled(working || p.tracks.isEmpty)
+                        .buttonStyle(.borderedProminent).disabled(working)
                         .help("One click, no questions: a director makes up \(model.loopAutoScenes) scene\(model.loopAutoScenes == 1 ? "" : "s") and the style (and finds a reference photo if it helps), then the app draws the pictures, makes the loop clips and opens a preview.")
                 }
                 Text("“Plan with the director”: the director suggests the scenes first; you read and change each scene and the choices, and nothing is drawn until you approve.")
@@ -200,10 +200,18 @@ struct LoopView: View {
                 trackList
                 HStack(spacing: 8) {
                     Button { model.loopAddSongs() } label: { Label("Add songs…", systemImage: "plus") }.disabled(working || p.tracks.count >= LoopVideo.maxTracks)
-                        .help("Add one or more songs (MP3, WAV, M4A…). You can also drag files onto the list.")
+                        .help("Add one or more songs (MP3, WAV, M4A…). You can also drag files onto the list. Or leave it empty and use only an Ambient Soundscape.")
                     Spacer()
-                    Text("\(p.tracks.count) song\(p.tracks.count == 1 ? "" : "s") · \(timeString(p.tracks.reduce(0) { $0 + $1.seconds }))").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(p.tracks.isEmpty ? "No songs (ambient soundscape / silent)" : "\(p.tracks.count) song\(p.tracks.count == 1 ? "" : "s") · \(timeString(p.tracks.reduce(0) { $0 + $1.seconds }))").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 }
+                AmbientSoundscapeRow(
+                    mix: Binding(get: { p.ambient ?? AmbientMix() }, set: { newMix in
+                        var clean = newMix; clean.sanitize()
+                        model.editLoop { $0.ambient = clean.isActive ? clean : nil }
+                    }),
+                    hasSongs: !p.tracks.isEmpty,
+                    label: p.tracks.isEmpty ? "Ambient soundscape" : "Ambient soundscape (blended under songs)"
+                )
                 TextField("About the music (optional), e.g. Gentle acoustic guitar for rainy afternoons of reading", text: bind(\.about), axis: .vertical)
                     .lineLimit(1...3).textFieldStyle(.roundedBorder)
                     .help("Your own words about the music: its mood, style and what it is for. “Suggest scenes” and the YouTube description follow them.")
@@ -751,10 +759,10 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                         if p.tracks.count > 1 { Button("A song change (40 seconds)") { model.loopPreview(.change) } }
                         Button("The end (40 seconds)") { model.loopPreview(.end) }
                     } label: { Label("Preview", systemImage: "play.rectangle") }
-                        .fixedSize().disabled(working || p.clip == nil || p.tracks.isEmpty)
-                        .help("Watch a short part of the long video with sound — the scene, the music, the joins between songs and the title cards — exactly as it will be. It takes a few seconds to make.")
+                        .fixedSize().disabled(working || p.clip == nil)
+                        .help("Watch a short part of the long video with sound — the scene, the music or ambient soundscape, the joins and the title cards — exactly as it will be. It takes a few seconds to make.")
                     Button { model.loopRender() } label: { Label(p.songVideos && p.tracks.count > 1 ? "Make the long video and \(p.tracks.count) song videos" : "Make the long video", systemImage: "film").font(.headline).padding(.horizontal, 6).padding(.vertical, 2) }
-                        .buttonStyle(.borderedProminent).controlSize(.large).disabled(working || p.clip == nil || p.tracks.isEmpty)
+                        .buttonStyle(.borderedProminent).controlSize(.large).disabled(working || p.clip == nil)
                         .help(p.clip == nil ? "Make or add the loop clip first." : "Makes the long video. Only a minute of video is drawn; the rest is the same loop written again and again, so even 12 hours takes minutes, not hours. Progress shows in the strip at the top.")
                     if let o = p.output, FileManager.default.fileExists(atPath: o) {
                         Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: o)]) } label: { Label("Show the last video in Finder", systemImage: "folder") }
@@ -778,7 +786,7 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                 LoopShortsOptionsView(project: p)
                 HStack(spacing: 10) {
                     Button { model.loopMakeShorts() } label: { Label(p.tracks.count > 1 ? "Make Shorts (one per song, \(p.tracks.count))" : "Make a Short", systemImage: "rectangle.portrait.on.rectangle.portrait") }
-                        .disabled(working || p.clip == nil || p.tracks.isEmpty)
+                        .disabled(working || p.clip == nil)
                         .help("YouTube Shorts: for each song, its liveliest 45 seconds with the scene it plays over (full-screen portrait crop by default, with your chosen text and per-scene framing). A text file beside each has its YouTube title, description and tags. Free and made on this Mac.")
                     let shorts = model.loopShortsFolder(p)
                     if FileManager.default.fileExists(atPath: shorts.path) {
@@ -801,12 +809,21 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
     var lengthLine: some View {
         Group {
             if let plan = model.loopPlan {
+                if p.tracks.isEmpty {
+                    let soundDesc = (p.ambient?.isActive == true) ? "ambient soundscape (\(p.ambient!.summary))" : "silent ambient visual"
+                    Label("Your video will be \(LoopVideo.clock(plan.total)) long: \(soundDesc).", systemImage: "clock")
+                        .font(.callout.weight(.medium))
+                } else {
                 let turns = plan.turns.count
                 let rounds = turns == 0 ? 0 : Double(turns) / Double(max(1, p.tracks.count))
                 let repeating = p.tracks.contains { $0.repeatMode != .once }
-                Label("Your video will be \(LoopVideo.clock(plan.total)) long: " + (p.playOnce ? (p.tracks.count > 1 ? "\(p.tracks.count) songs, each \(repeating ? "with its repeats" : "played once")." : (repeating ? "the song with its repeats." : "the song played once."))
-                      : "\(turns) song\(turns == 1 ? "" : "s")" + (repeating ? " (with their repeats)" : "") + (p.tracks.count > 1 && rounds > 1.05 ? String(format: ", the playlist plays %.1f times", rounds) : "") + "."), systemImage: "clock")
+                let detail: String = p.playOnce
+                    ? (p.tracks.count > 1 ? "\(p.tracks.count) songs, each \(repeating ? "with its repeats" : "played once")." : (repeating ? "the song with its repeats." : "the song played once."))
+                    : "\(turns) song\(turns == 1 ? "" : "s")\(repeating ? " (with their repeats)" : "")\(p.tracks.count > 1 && rounds > 1.05 ? String(format: ", the playlist plays %.1f times", rounds) : "")."
+                let ambSuffix = (p.ambient?.isActive == true) ? " Blended with \(p.ambient!.summary)." : ""
+                Label("Your video will be \(LoopVideo.clock(plan.total)) long: \(detail)\(ambSuffix)", systemImage: "clock")
                     .font(.callout.weight(.medium))
+                }
             } else if !p.tracks.isEmpty {
                 Label(model.loopListening ?? "Listening to the songs to work out the exact length…", systemImage: "ear").font(.callout).foregroundStyle(.secondary)
             }
@@ -888,9 +905,10 @@ struct LoopStartView: View {
     var song: URL? { songs.first }
     @State private var title = ""
     @State private var targeted = false
+    var canBegin: Bool { !songs.isEmpty || model.setupAmbient.isActive || !title.trimmingCharacters(in: .whitespaces).isEmpty }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("One song, one beautiful short scene that loops seamlessly, made into a 10 minute to 12 hour video, for study or background music.")
+            Text("One song, up to 100 songs, or an ambient nature soundscape with no music at all — over seamless looping scenes, from 10 minutes to 12 hours.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button {
                 let o = NSOpenPanel(); o.allowedContentTypes = [.audio]; o.allowsMultipleSelection = true
@@ -898,7 +916,7 @@ struct LoopStartView: View {
             } label: {
                 VStack(spacing: 6) {
                     Image(systemName: song == nil ? "music.note" : "waveform.circle.fill").font(.system(size: 32)).foregroundStyle(song == nil ? .secondary : Color.accentColor)
-                    Text(songs.count > 1 ? "\(songs.count) songs" : (song?.lastPathComponent ?? "Drag your song or songs here (any length, up to 100)")).font(.headline).lineLimit(1).truncationMode(.middle)
+                    Text(songs.count > 1 ? "\(songs.count) songs" : (song?.lastPathComponent ?? "Drag your song or songs here (optional — or use ambient soundscape below)")).font(.headline).lineLimit(1).truncationMode(.middle)
                     Text(song == nil ? "or click to choose MP3, WAV or M4A files" : "Click to choose different songs (you can add more on the next screen)").font(.callout).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity).padding(.vertical, 22)
                 .background(RoundedRectangle(cornerRadius: 12).fill(targeted ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.04)))
@@ -909,6 +927,7 @@ struct LoopStartView: View {
                 Text("Name of this video").font(.callout.weight(.semibold))
                 TextField("e.g. Rainy Library", text: $title).textFieldStyle(.roundedBorder)
             }
+            AmbientSoundscapeRow(mix: $model.setupAmbient, hasSongs: !songs.isEmpty, label: "Ambient soundscape (optional — or use with no music)")
             if !model.hasOpenRouterKey {
                 HStack(spacing: 10) {
                     Image(systemName: "key.fill").foregroundStyle(.secondary)
@@ -919,15 +938,21 @@ struct LoopStartView: View {
             }
             HStack {
                 Spacer()
-                Button { if !songs.isEmpty { model.startLoopProject(songs: songs, title: title, automatic: true) } } label: { Label("Do it all automatically", systemImage: "wand.and.stars").font(.headline).padding(.horizontal, 6).padding(.vertical, 3) }
-                    .controlSize(.large).disabled(song == nil || !model.hasOpenRouterKey)
+                Button { if canBegin { model.startLoopProject(songs: songs, title: title, ambient: model.setupAmbient, automatic: true) } } label: { Label("Do it all automatically", systemImage: "wand.and.stars").font(.headline).padding(.horizontal, 6).padding(.vertical, 3) }
+                    .controlSize(.large).disabled(!canBegin || !model.hasOpenRouterKey)
                     .help("Automatic mode: a director plans the scenes and the style, you see the price, then the app draws the pictures, makes the loop clips and opens a preview.")
-                Button { if !songs.isEmpty { model.startLoopProject(songs: songs, title: title) } } label: { Label("Start the looping video", systemImage: "arrow.right.circle.fill").font(.headline).padding(.horizontal, 6).padding(.vertical, 3) }
-                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(song == nil)
-                    .help("Creates a folder for this looping video and opens its screen: song, picture, loop clip, long video.")
+                Button { if canBegin { model.startLoopProject(songs: songs, title: title, ambient: model.setupAmbient) } } label: { Label("Start the looping video", systemImage: "arrow.right.circle.fill").font(.headline).padding(.horizontal, 6).padding(.vertical, 3) }
+                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(!canBegin)
+                    .help("Creates a folder for this looping video (with songs, an ambient soundscape, or both) and opens its screen.")
             }
         }
         .frame(maxWidth: 620)
+        .onAppear {
+            if title.isEmpty, let name = model.setupAmbient.presetName, !name.isEmpty { title = name }
+        }
+        .onChange(of: model.setupAmbient.presetName) { _, name in
+            if title.isEmpty, let name, !name.isEmpty { title = name }
+        }
     }
     func pick(_ us: [URL]) {
         let audio = us.filter { ["mp3", "wav", "m4a", "aac", "aif", "aiff", "flac", "caf"].contains($0.pathExtension.lowercased()) }

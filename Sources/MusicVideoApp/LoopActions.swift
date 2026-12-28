@@ -19,13 +19,14 @@ struct LoopJob {
 @MainActor
 extension AppModel {
     // MARK: projects
-    /// A new looping project for a song (its own folder), then its screen.
-    func startLoopProject(songs: [URL], title: String, automatic: Bool = false) {
+    /// A new looping project for optional songs and/or an ambient soundscape (its own folder), then its screen.
+    func startLoopProject(songs: [URL], title: String, ambient: AmbientMix? = nil, automatic: Bool = false) {
         guard mayLeaveProject() else { return }
         config = Config.load()
         Task {
             do {
-                let (p, dir) = try await LoopVideo.create(songs: songs, title: title, config: config)
+                let amb = (ambient?.isActive == true) ? ambient : nil
+                let (p, dir) = try await LoopVideo.create(songs: songs, title: title, ambient: amb, config: config)
                 editUndo = []; editRedo = []; loopProject = p; loopDir = dir; stage = .loop; remember(dir)
                 loopListen()
                 if automatic { loopAutoAsk() }
@@ -52,7 +53,7 @@ extension AppModel {
             loopListen()
         }
     }
-    func loopRemoveSong(_ id: String) { editLoop { p in if p.tracks.count > 1 { LoopVideo.pinSongClips(&p); p.tracks.removeAll { $0.id == id } } } }
+    func loopRemoveSong(_ id: String) { editLoop { p in LoopVideo.pinSongClips(&p); p.tracks.removeAll { $0.id == id } } }
 
     /// Listens to every song not listened to yet, a song at a time, without holding up anything else on the screen.
     func loopListen() {

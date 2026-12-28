@@ -171,7 +171,93 @@ public enum Pipeline {
     }
 
     public static func plan(audioPath: String, title: String, subject: String, lyrics: String, work: URL, imageInterval: Double = 15,
-                            preferredStyle: String = "", setting: String = "", notes: String = "", pictureBoundaries: [Double]? = nil, shorts: [ShortClip] = [], config: Config = .load(), progress: ProgressHandler? = nil) async throws -> Plan {
+                            preferredStyle: String = "", setting: String = "", notes: String = "", pictureBoundaries: [Double]? = nil, shorts: [ShortClip] = [],
+                            showCaptions: Bool = true, ambient: AmbientMix? = nil, customDuration: Double? = nil,
+                            config: Config = .load(), progress: ProgressHandler? = nil) async throws -> Plan {
+        let cleanLyrics = lyrics.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasAudio = !audioPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && FileManager.default.fileExists(atPath: audioPath)
+
+        // Instrumental / No-captions OR No-music (ambient-only) path: skip speech recognition and build clean timed picture sections.
+        if cleanLyrics.isEmpty || !hasAudio {
+            let duration: Double
+            var audioName = ""
+            if hasAudio {
+                duration = try await audioDuration(path: audioPath)
+                guard duration > 5 else { throw MVError("Couldn't read the audio file (or it's shorter than 5 seconds).") }
+                let srcURL = URL(fileURLWithPath: audioPath)
+                audioName = "audio." + (srcURL.pathExtension.isEmpty ? "mp3" : srcURL.pathExtension.lowercased())
+                let ownAudio = work.appendingPathComponent(audioName)
+                if srcURL.standardizedFileURL != ownAudio.standardizedFileURL {
+                    try? FileManager.default.removeItem(at: ownAudio)
+                    try FileManager.default.copyItem(at: srcURL, to: ownAudio)
+                }
+                let savedPath = FileManager.default.fileExists(atPath: ownAudio.path) ? ownAudio.path : audioPath
+                _ = try? await Transcriber.waveform(audioPath: savedPath, work: work)
+            } else {
+                duration = max(15, customDuration ?? 180)
+            }
+
+            let step = max(10, imageInterval)
+            let count = max(3, min(36, Int((duration / step).rounded())))
+            let seg = duration / Double(count)
+            var sections: [PhotoSection] = []
+            for i in 0..<count {
+                let st = Double(i) * seg
+                let en = i == count - 1 ? duration : Double(i + 1) * seg
+                sections.append(PhotoSection(id: i, start: st, end: en, lineIDs: [], queries: [], candidates: [], selected: -1, seed: UInt64(100 + i * 37)))
+            }
+            if let boundaries = pictureBoundaries {
+                sections = TimelineEditor.applying(boundaries, to: sections, lines: [], duration: duration)
+            }
+            let introDur = min(5.0, max(2.5, duration * 0.08))
+            var intro = PhotoSection(id: -1, start: 0, end: introDur, lineIDs: [], queries: [], candidates: [], selected: -1, seed: 42)
+            let settingNote = setting.trimmingCharacters(in: .whitespacesAndNewlines)
+            let ambientDesc = (ambient?.isActive == true) ? "Ambient soundscape: \(ambient!.summary)." : ""
+            let combinedNotes = [notes.trimmingCharacters(in: .whitespacesAndNewlines), ambientDesc].filter { !$0.isEmpty }.joined(separator: " ")
+
+            let omlx = OMLX(config: config)
+            var description = combinedNotes.isEmpty ? "An instrumental ambient piece titled “\(title)”." : combinedNotes
+            var style = preferredStyle
+            if (try? await omlx.ensureReady()) != nil {
+                try Task.checkCancellation()
+                let writer = PromptWriter(omlx: omlx)
+                progress?("Writing picture ideas for the instrumental video", 0.45)
+                if let desc = try? await writer.describe(title: title, lyrics: [combinedNotes.isEmpty ? title : combinedNotes], hint: hint(notes: combinedNotes, subject: subject, setting: settingNote)), !desc.isEmpty {
+                    description = desc
+                }
+                if let written = try? await writer.write(sections: [intro] + sections, lines: [], title: title, subject: description, preferredStyle: preferredStyle, setting: settingNote, progress: { ph, f in
+                    progress?(ph, 0.50 + 0.44 * f)
+                }) {
+                    style = written.style
+                    intro.prompt = written.prompts[-1] ?? "A calm wide establishing view for “\(title)”."
+                    intro.focal = written.focal[-1] ?? []
+                    for i in sections.indices {
+                        sections[i].prompt = written.prompts[sections[i].id] ?? "A serene atmospheric scene for “\(title)”, part \(i + 1)."
+                        sections[i].focal = written.focal[sections[i].id] ?? []
+                    }
+                }
+            }
+            if intro.prompt.isEmpty { intro.prompt = "A calm wide establishing view for “\(title)”." + (settingNote.isEmpty ? "" : " Setting: \(settingNote).") }
+            for i in sections.indices where sections[i].prompt.isEmpty {
+                sections[i].prompt = "A serene atmospheric scene for “\(title)”, moment \(i + 1) of \(sections.count)." + (settingNote.isEmpty ? "" : " Setting: \(settingNote).")
+            }
+
+            var plan = Plan(title: title, subject: subject, audioPath: hasAudio ? audioPath : "",
+                            audioFile: hasAudio ? audioName : "", songDuration: duration, lines: [], intro: intro, sections: sections,
+                            description: description, style: style, introDuration: introDur, audioOffset: 0, alignmentCoverage: 1)
+            plan.timing = "instrumental"
+            plan.setting = settingNote
+            plan.songNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            plan.showCaptions = false
+            plan.ambient = ambient
+            plan.sourceLyrics = lyrics
+            plan.pictureBoundaries = pictureBoundaries
+            plan.shorts = shorts
+            try savePlan(plan, work)
+            progress?("Done", 1)
+            return plan
+        }
+
         let heard = try await listen(audioPath: audioPath, title: title, lyrics: lyrics, work: work, config: config, progress: progress)
         let duration = heard.duration, parsed = heard.parsed, omlx = heard.omlx, lines = heard.lines, timing = heard.timing
         let ownAudio = work.appendingPathComponent("audio." + (URL(fileURLWithPath: audioPath).pathExtension.isEmpty ? "mp3" : URL(fileURLWithPath: audioPath).pathExtension.lowercased()))
@@ -224,6 +310,8 @@ public enum Pipeline {
         plan.partsFromVerses = !explicitParts && !cuts.isEmpty
         plan.setting = settingNote
         plan.songNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        plan.showCaptions = showCaptions
+        plan.ambient = ambient
         progress?("Checking that the story flows from picture to picture", 0.98)
         await logicPass(plan: &plan, omlx: omlx)
         progress?("Choosing two focal points for every picture", 0.99)

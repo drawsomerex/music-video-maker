@@ -57,6 +57,20 @@ struct NewExportStage: View {
                 Text("YouTube thumbnail & description").font(Classical.body(14, weight: .semibold))
                 Text("made with the video").font(Classical.body(12)).foregroundStyle(Classical.neutral600)
             }
+            if let p = plan {
+                if !p.lines.isEmpty {
+                    HStack(spacing: 14) {
+                        check(p.showCaptions) { model.setShowCaptions(!p.showCaptions) }
+                        Text("Show lyric captions").font(Classical.body(14, weight: .semibold))
+                        Text(p.showCaptions ? "shown along the bottom" : "hidden (clean picture only)").font(Classical.body(12)).foregroundStyle(Classical.neutral600)
+                    }.help("Turn off to export this video without lyric captions or the dark bar at the bottom.")
+                }
+                AmbientSoundscapeRow(
+                    mix: Binding(get: { model.plan?.ambient ?? AmbientMix() }, set: { model.setPlanAmbient($0) }),
+                    hasSongs: p.hasAudioFile,
+                    label: "Ambient soundscape"
+                )
+            }
         }
     }
     func check(_ on: Bool, locked: Bool = false, _ tap: @escaping () -> Void) -> some View {
@@ -72,9 +86,14 @@ struct NewExportStage: View {
             ClassicalHeading(text: "Checks")
             let h = health
             let songOK = !(h?.errors.contains { $0.contains("song file") } ?? false)
-            line(songOK, songOK ? "Song and every picture found" : (h?.errors.first ?? "Something is missing"))
-            line((model.plan?.timing == "exact"), ((model.plan?.timing == "exact")) ? "Word timing is exact" : "Word timing is rough")
-            if model.plan?.timing != "exact" { CLink(title: "Fix it") { model.resync() } }
+            let isInstrumental = (model.plan?.lines.isEmpty ?? false) || !(model.plan?.showCaptions ?? true)
+            line(songOK, songOK ? (model.plan?.hasAudioFile == true ? "Song and every picture found" : "Ambient / no-music mode ready") : (h?.errors.first ?? "Something is missing"))
+            if isInstrumental {
+                line(true, "No captions (instrumental / ambient)")
+            } else {
+                line((model.plan?.timing == "exact"), ((model.plan?.timing == "exact")) ? "Word timing is exact" : "Word timing is rough")
+                if model.plan?.timing != "exact" { CLink(title: "Fix it") { model.resync() } }
+            }
             line(model.clipJob == nil, model.clipJob == nil ? "No paid clips waiting" : "A paid clip is still being made")
             line(true, "Nothing to pay. Rendering runs on this Mac.")
             let notes = h?.warnings ?? []

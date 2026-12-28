@@ -14,6 +14,7 @@ public final class FrameComposer: @unchecked Sendable {
     let bounds: [Double]                // bounds[i] = video time of the transition scene i-1 → i (bounds[0] unused)
     let kinds: [TransitionKind]
     let lyrics: LyricRendering
+    let showCaptions: Bool
     let intro: IntroLayer?
     let hook: HookTitleLayer?
     let cta: CTALayer?
@@ -119,6 +120,7 @@ public final class FrameComposer: @unchecked Sendable {
         }
         captionBottom = short != nil ? short?.captionY : fullPlan.captionY        // a Short has its own caption position; it never borrows the main video's
         lyrics.bottom = captionBottom
+        showCaptions = fullPlan.showCaptions && !plan.lines.isEmpty
         intro = hasIntro ? IntroLayer(title: plan.title, subject: plan.subject, W: W, H: H, end: plan.introDuration) : nil
         if dyn, let sh = short {
             // The opening title is the song's title (unless the user typed something else).
@@ -233,9 +235,11 @@ public final class FrameComposer: @unchecked Sendable {
         }
         ctx.restoreGState()
         if let hook, hook.dimAmount(t: t) > 0 { ctx.setFillColor(CGColor(gray: 0, alpha: hook.dimAmount(t: t))); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H)) }
-        let vis = lyrics.visibleAmount(t: t)
-        lyrics.drawScrim(ctx: ctx, strength: 0.42 + 0.58 * vis)
-        lyrics.draw(t: t, ctx: ctx)
+        if showCaptions {
+            let vis = lyrics.visibleAmount(t: t)
+            lyrics.drawScrim(ctx: ctx, strength: 0.42 + 0.58 * vis)
+            lyrics.draw(t: t, ctx: ctx)
+        }
         hook?.draw(t: t, ctx: ctx)
         cta?.draw(t: t, ctx: ctx, captionBottom: captionBottom)
         var fade = 0.0
@@ -280,7 +284,7 @@ public enum VideoRenderer {
             let st = ShortStyle.make(seed: $0.styleSeed, clip: $0)
             return $0.dynamic && (st.pulse > 0 || !st.calm)
         } ?? false
-        let beats: [Double] = wantsBeats ? await BeatDetector.beats(audioPath: Pipeline.audioURL(plan, work: work).path, start: short!.start, end: short!.end, work: work) : []
+        let beats: [Double] = (wantsBeats && plan.hasAudioFile) ? await BeatDetector.beats(audioPath: Pipeline.audioURL(plan, work: work).path, start: short!.start, end: short!.end, work: work) : []
         try Task.checkCancellation()
         let composer = FrameComposer(plan: plan, work: work, settings: settings, short: short, beats: beats)
         let W = settings.width, H = settings.height, fps = settings.fps
@@ -317,40 +321,71 @@ public enum VideoRenderer {
         ])
         writer.add(vIn)
 
-        // Audio: song placed at `audioOffset` on a composition timeline, 1.5 s fade-out, re-encoded to AAC 256 kbps.
-        let audioAsset = AVURLAsset(url: Pipeline.audioURL(plan, work: work))
-        guard let srcTrack = try await audioAsset.loadTracks(withMediaType: .audio).first else { throw MVError("No audio track in file") }
-        let srcDur = try await audioAsset.load(.duration)
-        let composition = AVMutableComposition()
-        let cTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!
-        let ts: CMTimeScale = 48000
-        let audioLen: Double
-        if let c = short {
-            let s = max(0, c.start), e = min(CMTimeGetSeconds(srcDur), c.end)
-            try cTrack.insertTimeRange(CMTimeRange(start: CMTime(seconds: s, preferredTimescale: ts), duration: CMTime(seconds: e - s, preferredTimescale: ts)), of: srcTrack, at: .zero)
-            audioLen = e - s
-        } else {
-            try cTrack.insertTimeRange(CMTimeRange(start: .zero, duration: srcDur), of: srcTrack, at: CMTime(seconds: plan.audioOffset, preferredTimescale: ts))
-            audioLen = plan.audioOffset + CMTimeGetSeconds(srcDur)
-        }
-        let params = AVMutableAudioMixInputParameters(track: cTrack)
-        // Shorts with the dynamic kit fade the music up under the opening title; a looping Short only dips for a few ms at the seam.
-        let fadeLen = short == nil ? 1.5 : ((short!.dynamic && short!.loop) ? 0.12 : (short!.fadeOut ?? ((short!.isWhole(of: plan.songDuration) && !short!.loop) ? 1.5 : 0.5)))
-        if let s = short { params.setVolumeRamp(fromStartVolume: 0, toEndVolume: 1, timeRange: CMTimeRange(start: .zero, duration: CMTime(seconds: s.dynamic ? 1.8 : 0.15, preferredTimescale: ts))) }
-        params.setVolumeRamp(fromStartVolume: 1, toEndVolume: 0, timeRange: CMTimeRange(start: CMTime(seconds: max(0, audioLen - fadeLen), preferredTimescale: ts), duration: CMTime(seconds: min(fadeLen, audioLen), preferredTimescale: ts)))
-        let mix = AVMutableAudioMix(); mix.inputParameters = [params]
-        let reader = try AVAssetReader(asset: composition)
-        let aOut = AVAssetReaderAudioMixOutput(audioTracks: [cTrack], audioSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2,
-            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
-        aOut.audioMix = mix
-        reader.add(aOut)
+        // Audio: song-only composition (fast existing path), or ambient soundscape / no-music PCM mixer.
+        let useAmbientOrNoMusic = !plan.hasAudioFile || (plan.ambient?.isActive ?? false)
         let aIn = AVAssetWriterInput(mediaType: .audio, outputSettings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 256_000])
         aIn.expectsMediaDataInRealTime = false
         writer.add(aIn)
 
-        guard reader.startReading() else { throw MVError("Audio reader failed: \(reader.error?.localizedDescription ?? "?")") }
+        var reader: AVAssetReader? = nil
+        var aOut: AVAssetReaderAudioMixOutput? = nil
+        var pcmSong: [Float] = []
+        var pcmOffsetFrames = 0
+        var pcmTotalFrames = Int((composer.totalDuration * 48000).rounded())
+        var pcmFadeInFrames = 0
+        var pcmFadeOutFrames = Int(1.5 * 48000)
+        let ambientRenderer: AmbientRenderer? = (plan.ambient?.isActive == true) ? AmbientRenderer(mix: plan.ambient!, seed: LoopVideo.stableSeed(plan.projectID)) : nil
+        let musicScale: Float = (plan.ambient?.isActive == true) ? Float(plan.ambient!.musicVolume) : 1.0
+
+        if !useAmbientOrNoMusic {
+            let audioAsset = AVURLAsset(url: Pipeline.audioURL(plan, work: work))
+            guard let srcTrack = try await audioAsset.loadTracks(withMediaType: .audio).first else { throw MVError("No audio track in file") }
+            let srcDur = try await audioAsset.load(.duration)
+            let composition = AVMutableComposition()
+            let cTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!
+            let ts: CMTimeScale = 48000
+            let audioLen: Double
+            if let c = short {
+                let s = max(0, c.start), e = min(CMTimeGetSeconds(srcDur), c.end)
+                try cTrack.insertTimeRange(CMTimeRange(start: CMTime(seconds: s, preferredTimescale: ts), duration: CMTime(seconds: e - s, preferredTimescale: ts)), of: srcTrack, at: .zero)
+                audioLen = e - s
+            } else {
+                try cTrack.insertTimeRange(CMTimeRange(start: .zero, duration: srcDur), of: srcTrack, at: CMTime(seconds: plan.audioOffset, preferredTimescale: ts))
+                audioLen = plan.audioOffset + CMTimeGetSeconds(srcDur)
+            }
+            let params = AVMutableAudioMixInputParameters(track: cTrack)
+            let fadeLen = short == nil ? 1.5 : ((short!.dynamic && short!.loop) ? 0.12 : (short!.fadeOut ?? ((short!.isWhole(of: plan.songDuration) && !short!.loop) ? 1.5 : 0.5)))
+            if let s = short { params.setVolumeRamp(fromStartVolume: 0, toEndVolume: 1, timeRange: CMTimeRange(start: .zero, duration: CMTime(seconds: s.dynamic ? 1.8 : 0.15, preferredTimescale: ts))) }
+            params.setVolumeRamp(fromStartVolume: 1, toEndVolume: 0, timeRange: CMTimeRange(start: CMTime(seconds: max(0, audioLen - fadeLen), preferredTimescale: ts), duration: CMTime(seconds: min(fadeLen, audioLen), preferredTimescale: ts)))
+            let mix = AVMutableAudioMix(); mix.inputParameters = [params]
+            let r = try AVAssetReader(asset: composition)
+            let ao = AVAssetReaderAudioMixOutput(audioTracks: [cTrack], audioSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+            ao.audioMix = mix
+            r.add(ao)
+            guard r.startReading() else { throw MVError("Audio reader failed: \(r.error?.localizedDescription ?? "?")") }
+            reader = r; aOut = ao
+        } else {
+            let fadeLen = short == nil ? 1.5 : ((short!.dynamic && short!.loop) ? 0.12 : (short!.fadeOut ?? 0.5))
+            pcmFadeInFrames = short.map { Int(($0.dynamic ? 1.8 : 0.15) * 48000) } ?? 0
+            pcmFadeOutFrames = Int(fadeLen * 48000)
+            if plan.hasAudioFile {
+                let u = Pipeline.audioURL(plan, work: work)
+                if let c = short {
+                    pcmSong = (try? LoopAudio.decode(u, from: max(0, c.start), to: c.end)) ?? []
+                    pcmOffsetFrames = 0
+                } else {
+                    pcmSong = (try? LoopAudio.decode(u)) ?? []
+                    pcmOffsetFrames = Int((plan.audioOffset * 48000).rounded())
+                }
+                if short == nil, pcmSong.count > 0 {
+                    pcmTotalFrames = max(pcmTotalFrames, pcmOffsetFrames + pcmSong.count / 2)
+                }
+            }
+        }
+
         guard writer.startWriting() else { throw MVError("Writer failed: \(writer.error?.localizedDescription ?? "?")") }
         writer.startSession(atSourceTime: .zero)
 
@@ -421,11 +456,57 @@ public enum VideoRenderer {
                 next += n
             }
         }
+        var asbd = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+                                               mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
+        var afmt: CMAudioFormatDescription?
+        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &afmt)
+        nonisolated(unsafe) var pcmCursor = 0
+        nonisolated(unsafe) var pcmChunk = [Float](repeating: 0, count: 4800 * 2)
+
         aIn.requestMediaDataWhenReady(on: aq) {
             guard !aDone else { return }
             while aIn.isReadyForMoreMediaData {
                 if cancelled { aDone = true; aIn.markAsFinished(); group.leave(); return }
-                if let sb = aOut.copyNextSampleBuffer() { aIn.append(sb) } else { aDone = true; aIn.markAsFinished(); group.leave(); return }
+                if let aOut {
+                    if let sb = aOut.copyNextSampleBuffer() { aIn.append(sb) } else { aDone = true; aIn.markAsFinished(); group.leave(); return }
+                } else {
+                    if pcmCursor >= pcmTotalFrames { aDone = true; aIn.markAsFinished(); group.leave(); return }
+                    let n = min(4800, pcmTotalFrames - pcmCursor)
+                    for i in 0..<(n * 2) { pcmChunk[i] = 0 }
+                    let songFrames = pcmSong.count / 2
+                    if songFrames > 0 {
+                        for f in 0..<n {
+                            let sf = (pcmCursor + f) - pcmOffsetFrames
+                            if sf >= 0 && sf < songFrames {
+                                var env: Float = musicScale
+                                let gf = pcmCursor + f
+                                if pcmFadeInFrames > 0 && gf < pcmFadeInFrames { env *= Float(gf) / Float(pcmFadeInFrames) }
+                                if pcmFadeOutFrames > 0 && gf >= pcmTotalFrames - pcmFadeOutFrames { env *= Float(pcmTotalFrames - gf) / Float(pcmFadeOutFrames) }
+                                pcmChunk[f * 2] = pcmSong[sf * 2] * env
+                                pcmChunk[f * 2 + 1] = pcmSong[sf * 2 + 1] * env
+                            }
+                        }
+                    }
+                    if let amb = ambientRenderer {
+                        let baseFrame = pcmCursor
+                        amb.fill(&pcmChunk, count: n, addToExisting: true) { f in
+                            let gf = baseFrame + f
+                            var w: Float = 1
+                            if pcmFadeInFrames > 0 && gf < pcmFadeInFrames { w *= Float(gf) / Float(pcmFadeInFrames) }
+                            if pcmFadeOutFrames > 0 && gf >= pcmTotalFrames - pcmFadeOutFrames { w *= Float(pcmTotalFrames - gf) / Float(pcmFadeOutFrames) }
+                            return w
+                        }
+                    }
+                    var block: CMBlockBuffer?
+                    CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: n * 8, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: n * 8, flags: 0, blockBufferOut: &block)
+                    if let block, let afmt {
+                        pcmChunk.withUnsafeBytes { _ = CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: n * 8) }
+                        var sb: CMSampleBuffer?
+                        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: afmt, sampleCount: n, presentationTimeStamp: CMTime(value: CMTimeValue(pcmCursor), timescale: 48000), packetDescriptions: nil, sampleBufferOut: &sb)
+                        if let sb { aIn.append(sb) }
+                    }
+                    pcmCursor += n
+                }
             }
         }
         await withTaskCancellationHandler {
@@ -434,7 +515,7 @@ public enum VideoRenderer {
             cancelled = true
         }
         if cancelled || Task.isCancelled {
-            reader.cancelReading()
+            reader?.cancelReading()
             writer.cancelWriting()
             try? FileManager.default.removeItem(at: output)
             cleanupTempFiles()

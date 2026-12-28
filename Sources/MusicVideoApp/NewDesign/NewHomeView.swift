@@ -10,6 +10,7 @@ struct NewHomeView: View {
     @State private var search = ""
     @State private var kind = 0                        // 0 all, 1 music videos, 2 looping videos
     @State private var confirmTrash: ProjectInfo?
+    @State private var showAmbientStudio = false
 
     var shown: [ProjectInfo] {
         var l = items
@@ -22,9 +23,10 @@ struct NewHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .top, spacing: 20) {
-                    startCard("New music video", "A song with its lyrics on screen, a picture for each part, and Shorts cut from it.", icon: "film") { newMusicVideo() }
-                    startCard("New looping video", "Up to 100 songs over a still picture or scenes that loop seamlessly, from 10 minutes to 12 hours long.", icon: "repeat") { newLoopingVideo() }
+                HStack(alignment: .top, spacing: 18) {
+                    startCard("New music video", "A song with or without lyrics on screen, a picture for each part, and Shorts cut from it.", icon: "film") { newMusicVideo() }
+                    startCard("New looping video", "Songs, ambient nature soundscapes, or both over seamlessly looping scenes — 10 minutes to 12 hours.", icon: "repeat") { newLoopingVideo() }
+                    startCard("Ambient soundscape", "Mix waterfalls, creeks, rain, birds, crickets & noise — export an MP3/WAV or send into a looping video.", icon: "waveform") { showAmbientStudio = true }
                 }
                 Hairline()
                 if loaded && items.isEmpty { emptyHome } else { projects }
@@ -32,6 +34,12 @@ struct NewHomeView: View {
             .padding(.horizontal, 36).padding(.vertical, 28).frame(maxWidth: 1100).frame(maxWidth: .infinity)
         }
         .onAppear { reload() }
+        .sheet(isPresented: $showAmbientStudio) {
+            AmbientStudioSheet(mix: $model.setupAmbient, hasSongs: false, standaloneMode: true) { chosen in
+                model.setupAmbient = chosen
+                newLoopingVideo()
+            }
+        }
         .confirmationDialog("Move “\(confirmTrash?.title ?? "")” to the Trash?", isPresented: Binding(get: { confirmTrash != nil }, set: { if !$0 { confirmTrash = nil } }), titleVisibility: .visible, presenting: confirmTrash) { p in
             Button("Move to Trash", role: .destructive) { trash(p) }
             Button("Keep it", role: .cancel) {}

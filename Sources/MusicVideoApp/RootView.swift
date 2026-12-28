@@ -116,6 +116,7 @@ struct SetupView: View {
     @State private var lyricMode = 0
     @State private var showStyles = false
     @State private var showIdeas = false
+    @State private var showAmbientStudio = false
     @Environment(\.openSettings) private var openSettings
     @AppStorage("startKind") private var startKind = 0            // 0 = music video with lyrics, 1 = looping long music video
 
@@ -124,10 +125,13 @@ struct SetupView: View {
             HStack(spacing: 12) {
                 Text("What do you want to make?").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                 Picker("", selection: $startKind) {
-                    Label("Music video with lyrics", systemImage: "text.bubble").tag(0)
-                    Label("Looping long music video", systemImage: "repeat").tag(1)
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 460)
-                    .help("Music video with lyrics: pictures that change with the song and the words on screen. Looping long music video: one song and one or more seamlessly looping short scenes, made into a 10 minute to 12 hour video (study music).")
+                    Label("Music video", systemImage: "text.bubble").tag(0)
+                    Label("Looping long video", systemImage: "repeat").tag(1)
+                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 420)
+                    .help("Music video: pictures that change with the song (with or without lyric captions, or an ambient soundscape). Looping long video: songs or nature soundscapes over seamlessly looping scenes, from 10 minutes to 12 hours.")
+                Button { showAmbientStudio = true } label: { Label("Ambient Studio (MP3)", systemImage: "waveform.badge.plus") }
+                    .buttonStyle(.bordered)
+                    .help("Open the Ambient Soundscape Studio to mix waterfalls, creeks, rain, birds, crickets & noise — export a standalone MP3/M4A/WAV or send straight into a looping video with scenes.")
                 Spacer(minLength: 0)
                 Button { model.showProjects = true } label: { Label("Projects", systemImage: "square.grid.2x2") }
                     .help("All your music videos and looping videos: open one, show it in Finder, or move it to the Trash. (Command-O)")
@@ -137,6 +141,12 @@ struct SetupView: View {
             if startKind == 1 {
                 ScrollView { LoopStartView().padding(28).frame(maxWidth: .infinity) }
             } else { lyricBody }
+        }
+        .sheet(isPresented: $showAmbientStudio) {
+            AmbientStudioSheet(mix: $model.setupAmbient, hasSongs: false, standaloneMode: true) { chosen in
+                model.setupAmbient = chosen
+                startKind = 1
+            }
         }
     }
 
@@ -172,6 +182,19 @@ struct SetupView: View {
 
                     field("Song title", "e.g. Highway Lights", text: $model.title,
                           help: "The name of your song. It appears on the opening title card and names the folder where everything is saved.")
+                    if model.audioURL == nil {
+                        HStack(spacing: 8) {
+                            Text("Video length (no music)").font(.subheadline.weight(.medium))
+                            Spacer()
+                            Picker("", selection: $model.noMusicDuration) {
+                                Text("1 min").tag(60.0); Text("2 min").tag(120.0); Text("3 min").tag(180.0); Text("5 min").tag(300.0); Text("10 min").tag(600.0)
+                            }.labelsHidden().fixedSize()
+                        }.help("How long the video will be when you are not adding a song file.")
+                    } else {
+                        Button { model.audioURL = nil; model.audioDuration = 0 } label: { Label("Remove song (no music)", systemImage: "xmark.circle") }
+                            .buttonStyle(.link).font(.caption)
+                    }
+                    AmbientSoundscapeRow(mix: $model.setupAmbient, hasSongs: model.audioURL != nil, label: "Ambient soundscape (optional)")
                     field("Subtitle on the title card (optional)", "e.g. A ballad of the Oklahoma oil boom", text: $model.subject,
                           help: "Optional. A short line shown under the title on the opening card. You can leave it empty.")
                     VStack(alignment: .leading, spacing: 4) {
@@ -203,7 +226,16 @@ struct SetupView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Lyrics & timeline").font(.title3.bold())
+                        HStack {
+                            Text("Lyrics & timeline").font(.title3.bold())
+                            Spacer()
+                            Toggle("No captions (instrumental / ambient)", isOn: $model.noCaptions).toggleStyle(.checkbox)
+                                .help("Skips lyrics and captions completely — ideal for instrumental, ambient music, or nature soundscapes.")
+                        }
+                        if model.noCaptions {
+                            Text("Captions are turned off. You don't need to paste any lyrics — the app will divide the video into evenly paced picture sections automatically.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        } else {
                         Picker("", selection: $lyricMode) { Text("Type or paste").tag(0); Text("Pictures & Shorts").tag(1) }
                             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 330)
                             .help("“Type or paste” edits your lyrics. “Pictures & Shorts” has separate controls for picture changes and independent Shorts.")
@@ -246,6 +278,7 @@ struct SetupView: View {
                         .help("Your lyrics. What you type or paste here is exactly what appears on the screen.")
                     } else {
                         LyricDividerView()
+                    }
                     }
                 }
             }
@@ -321,8 +354,8 @@ struct SetupView: View {
             .buttonStyle(.borderedProminent).controlSize(.large).disabled(!model.canStart || model.isRecording)
             .keyboardShortcut(.return, modifiers: .command)
             .help(model.canStart ? (model.hasProject ? "You changed the song, title or lyrics, so this makes a new video next to the earlier one. The earlier one stays saved and unchanged."
-                                                     : "Go to the next step. The app listens to your song, matches the lyrics and suggests a picture for each part. Takes a minute or two.")
-                                 : "This button turns on once you have chosen a song, typed a title and added lyrics.")
+                                                     : "Go to the next step. The app prepares your timeline and suggests a picture for each part.")
+                                 : "Type a title, and either add a song with lyrics, check “No captions”, or pick an Ambient Soundscape.")
         }
     }
 

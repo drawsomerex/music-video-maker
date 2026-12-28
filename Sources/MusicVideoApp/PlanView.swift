@@ -24,6 +24,7 @@ struct PlanView: View {
     @State private var confirmAllPictures = false
     @State private var confirmHighest = false
     @State private var confirmAllClips = false
+    @State private var showAmbientStudio = false
     var timelineOpen: Bool { timelineChoice == "open" || (timelineChoice == "auto" && windowHeight >= 900) }
     var timelinePanel: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -83,6 +84,12 @@ struct PlanView: View {
         .onChange(of: model.requestRegenAll) { _, v in if v { confirmRegenAll = true; model.requestRegenAll = false } }
         .sheet(isPresented: $showDescriptionSheet) { DescriptionSheet().environmentObject(model) }
         .sheet(isPresented: $showStyleSheet) { StyleSheet(inProject: true).environmentObject(model) }
+        .sheet(isPresented: $showAmbientStudio) {
+            AmbientStudioSheet(
+                mix: Binding(get: { model.plan?.ambient ?? AmbientMix() }, set: { model.setPlanAmbient($0) }),
+                hasSongs: plan.hasAudioFile
+            )
+        }
         .sheet(isPresented: $showSubjectSheet) { FindPictureSheet(set: { model.setSongReference($0) }) }
         .sheet(isPresented: $model.showOpenRouterKeySheet) {
             OpenRouterKeySheet()
@@ -235,6 +242,12 @@ struct PlanView: View {
             Divider()
             Button("Setting & description…") { showDescriptionSheet = true }
             Button("Art style…") { showStyleSheet = true }
+            Button(plan.ambient?.isActive == true ? "Ambient soundscape (\(plan.ambient!.activeCount) active)…" : "Ambient soundscape…") { showAmbientStudio = true }
+                .help("Mix nature & sleep sounds (waterfalls, creeks, rain, birds, crickets, noise colors) into this video or use them with no music.")
+            if !plan.lines.isEmpty {
+                Button(plan.showCaptions ? "Hide lyric captions" : "Show lyric captions") { model.setShowCaptions(!plan.showCaptions) }
+                    .help("Hides or shows the lyric captions and the dark bottom scrim.")
+            }
             Button(model.hasOpenRouterKey ? "Picture maker key & credit…" : "Add picture maker key…") { model.showOpenRouterKeySheet = true }
             Divider()
             if plan.shorts.isEmpty { Button("Make Shorts automatically") { model.autoMakeShorts() } }

@@ -127,6 +127,19 @@ extension LoopVideo {
         guard let plan = plan(p), p.clip != nil else { throw MVError("Make or add the loop clip first.") }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var made: [URL] = []
+        if p.tracks.isEmpty {
+            guard let clip = p.clip else { return [] }
+            progress?("Making ambient Short…", 0.1)
+            let label = p.shownTitle
+            let name = "01 " + label.replacingOccurrences(of: "/", with: "-")
+            let out = folder.appendingPathComponent(name + ".mp4")
+            try await renderShort(song: nil, window: (0, 30), clip: dir.appendingPathComponent(clip), trim: p.trims[clip] ?? ClipTrim(),
+                                  title: p.shortOptions.title(song: label), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: false),
+                                  output: out, options: p.shortOptions, framing: p.shortOptions.framing[clip] ?? ShortFraming(), sharpen: p.sharpenClips, ambient: p.ambient)
+            made.append(out)
+            progress?("Done", 1)
+            return made
+        }
         for (k, t) in p.tracks.enumerated() {
             try Task.checkCancellation()
             progress?("Making Short \(k + 1) of \(p.tracks.count): \(t.title)…", Double(k) / Double(p.tracks.count))
@@ -136,7 +149,7 @@ extension LoopVideo {
             let name = String(format: "%02d ", k + 1) + label.replacingOccurrences(of: "/", with: "-")
             let out = folder.appendingPathComponent(name + ".mp4")
             try await renderShort(song: song, window: win, clip: dir.appendingPathComponent(clip), trim: p.trims[clip] ?? ClipTrim(),
-                                  title: p.shortOptions.title(song: label), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: out, options: p.shortOptions, framing: p.shortOptions.framing[clip] ?? ShortFraming(), sharpen: p.sharpenClips)
+                                  title: p.shortOptions.title(song: label), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: out, options: p.shortOptions, framing: p.shortOptions.framing[clip] ?? ShortFraming(), sharpen: p.sharpenClips, ambient: p.ambient)
             try shortListing(p, track: k).write(to: folder.appendingPathComponent(name + " – YouTube.txt"), atomically: true, encoding: .utf8)
             made.append(out)
         }
@@ -145,9 +158,13 @@ extension LoopVideo {
     }
 
     public static func makeShortPreview(_ p: LoopProject, dir: URL, output: URL) async throws {
-        guard let song = p.tracks.first, let file = p.clip else { throw MVError("Add a song and scene first.") }
-        let start = await shortWindowChosen(dir.appendingPathComponent(song.file), dir: dir, title: songName(song.title, 0), about: p.about)?.start ?? 0
-        try await renderShort(song: dir.appendingPathComponent(song.file), window: (start, min(5, max(0.5, song.seconds - start))), clip: dir.appendingPathComponent(file), trim: p.trims[file] ?? ClipTrim(), title: p.shortOptions.title(song: songName(song.title, 0)), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: output, options: p.shortOptions, framing: p.shortOptions.framing[file] ?? ShortFraming(), W: 360, H: 640)
+        guard let file = p.clip else { throw MVError("Add a scene first.") }
+        if let song = p.tracks.first {
+            let start = await shortWindowChosen(dir.appendingPathComponent(song.file), dir: dir, title: songName(song.title, 0), about: p.about)?.start ?? 0
+            try await renderShort(song: dir.appendingPathComponent(song.file), window: (start, min(5, max(0.5, song.seconds - start))), clip: dir.appendingPathComponent(file), trim: p.trims[file] ?? ClipTrim(), title: p.shortOptions.title(song: songName(song.title, 0)), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: output, options: p.shortOptions, framing: p.shortOptions.framing[file] ?? ShortFraming(), W: 360, H: 640, ambient: p.ambient)
+        } else {
+            try await renderShort(song: nil, window: (0, 5), clip: dir.appendingPathComponent(file), trim: p.trims[file] ?? ClipTrim(), title: p.shortOptions.title(song: p.shownTitle), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: false), output: output, options: p.shortOptions, framing: p.shortOptions.framing[file] ?? ShortFraming(), W: 360, H: 640, ambient: p.ambient)
+        }
     }
 
     /// A song's name without a track number in front ("03 Rain" → "Rain").
@@ -171,8 +188,8 @@ extension LoopVideo {
         return "TITLE\n\(title)\n\nDESCRIPTION\n\(d)\n\n\(hashtags)\n\nTAGS\n\(Array(NSOrderedSet(array: tags)).compactMap { $0 as? String }.joined(separator: ", "))\n"
     }
 
-    /// One upright Short: full-screen crop or whole-scene fit, optional independent text, and the song stretch with fades.
-    static func renderShort(song: URL, window: (start: Double, length: Double), clip: URL, trim: ClipTrim, title: String, subtitle: String, output: URL, options: LoopShortOptions = LoopShortOptions(), framing: ShortFraming = ShortFraming(), W: Int = 1080, H: Int = 1920, sharpen: Bool = true) async throws {
+    /// One upright Short: full-screen crop or whole-scene fit, optional independent text, and the song stretch (and/or ambient soundscape) with fades.
+    static func renderShort(song: URL?, window: (start: Double, length: Double), clip: URL, trim: ClipTrim, title: String, subtitle: String, output: URL, options: LoopShortOptions = LoopShortOptions(), framing: ShortFraming = ShortFraming(), W: Int = 1080, H: Int = 1920, sharpen: Bool = true, ambient: AmbientMix? = nil) async throws {
         let fgH = Int(Double(H) * 608 / 1920)
         let asset = AVURLAsset(url: clip)
         let track = try await asset.loadTracks(withMediaType: .video).first
@@ -199,8 +216,28 @@ extension LoopVideo {
         writer.add(vIn); writer.add(aIn)
         guard writer.startWriting() else { throw MVError("The Short could not be started.") }
         writer.startSession(atSourceTime: .zero)
-        // the sound: the stretch of the song, faded in (1 s) and out (2.5 s)
-        let audio = try songStretch(song, start: window.start, length: window.length)
+        // the sound: the stretch of the song (and/or ambient soundscape), faded in (1 s) and out (2.5 s)
+        var audio: [Float]
+        if let song {
+            audio = try songStretch(song, start: window.start, length: window.length)
+            if let amb = ambient, amb.isActive {
+                let scale = Float(amb.musicVolume)
+                for i in audio.indices { audio[i] *= scale }
+            }
+        } else {
+            audio = [Float](repeating: 0, count: Int(window.length * 48000) * 2)
+        }
+        if let amb = ambient, amb.isActive {
+            let nFrames = audio.count / 2
+            let ambRenderer = AmbientRenderer(mix: amb, seed: 0x5A17_9C31)
+            let fi = min(48000, nFrames / 5), fo = min(120000, nFrames / 3)
+            ambRenderer.fill(&audio, count: nFrames, addToExisting: true) { f in
+                var w: Float = 1
+                if f < fi { w *= Float(f) / Float(max(1, fi)) }
+                if f >= nFrames - fo { w *= Float(nFrames - f) / Float(max(1, fo)) }
+                return w
+            }
+        }
         let frames = Int(window.length * Double(fps))
         let fgCtx = CGContext(data: nil, width: W, height: fgH, bitsPerComponent: 8, bytesPerRow: 0, space: exportColorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
         let ci = options.fillScreen ? nil : CIContext()

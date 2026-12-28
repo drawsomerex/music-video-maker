@@ -355,9 +355,20 @@ public enum LoopAudio {
     public final class Mixer {
         let urls: [URL]
         let plan: Plan
+        private let ambientRenderer: AmbientRenderer?
+        private let musicScale: Float
         private var cache: [(key: String, samples: [Float])] = []  // trimmed songs (by song and part), most recent last
         private var next = 0                                       // first play that may still sound
-        public init(urls: [URL], plan: Plan) { self.urls = urls; self.plan = plan }
+        public init(urls: [URL], plan: Plan, ambient: AmbientMix? = nil, seed: UInt64 = 0xA1B2_C3D4_E5F6_0719) {
+            self.urls = urls; self.plan = plan
+            if let amb = ambient, amb.isActive {
+                self.ambientRenderer = AmbientRenderer(mix: amb, seed: seed)
+                self.musicScale = Float(amb.musicVolume)
+            } else {
+                self.ambientRenderer = nil
+                self.musicScale = 1.0
+            }
+        }
 
         private func samples(_ p: Play) throws -> [Float] {
             let key = "\(p.track)|\(p.from)|\(p.to)"           // a song cut short by its timed repeat is a different part of the file
@@ -375,10 +386,10 @@ public enum LoopAudio {
             var k = next
             while k < plan.plays.count && plan.plays[k].start < t1 {
                 let p = plan.plays[k]; let index = k; let isFirst = k == 0; k += 1
-                guard p.end > t0 else { continue }
+                guard p.end > t0, urls.indices.contains(p.track) else { continue }
                 let s = try samples(p)
                 let pStart = Int((p.start * r).rounded()), n = s.count / 2
-                let fi = Int(p.fadeIn * r), fo = Int(p.fadeOut * r), g = Float(p.gain)
+                let fi = Int(p.fadeIn * r), fo = Int(p.fadeOut * r), g = Float(p.gain) * musicScale
                 let lo = max(start, pStart), hi = min(start + count, pStart + n)
                 guard hi > lo else { continue }
                 _ = index
@@ -392,10 +403,18 @@ public enum LoopAudio {
                     out[(f - start) * 2] += s[j * 2] * w; out[(f - start) * 2 + 1] += s[j * 2 + 1] * w
                 }
             }
+            if let amb = ambientRenderer {
+                let applyEndFade = plan.total <= plan.songsEnd + 0.001
+                amb.fill(&out, count: count, addToExisting: true, fadeOutMultiplier: applyEndFade ? { f in
+                    Float(cos(self.plan.endingFade(at: Double(start + f) / r) * .pi / 2))
+                } : nil)
+            }
             if plan.total <= plan.songsEnd + 0.001 {
-                for f in 0..<count {
-                    let weight = Float(cos(plan.endingFade(at: Double(start + f) / r) * .pi / 2))
-                    out[f * 2] *= weight; out[f * 2 + 1] *= weight
+                if ambientRenderer == nil {
+                    for f in 0..<count {
+                        let weight = Float(cos(plan.endingFade(at: Double(start + f) / r) * .pi / 2))
+                        out[f * 2] *= weight; out[f * 2 + 1] *= weight
+                    }
                 }
             }
             // safety limiter: a raised song or an overlap never clips

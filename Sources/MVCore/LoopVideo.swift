@@ -181,6 +181,7 @@ public struct LoopProject: Codable, Equatable {
     public var trims: [String: ClipTrim] = [:]  // for each clip, the part that loops
     public var thumbText = ThumbnailText()       // what is written on the YouTube thumbnail
     public var thumbDesign: ThumbnailDesign? = nil   // how the YouTube thumbnail looks (nil = the app's own design)
+    public var ambient: AmbientMix? = nil        // optional ambient nature/noise soundscape (standalone with 0 songs, or blended under songs)
     public var clipWarning: String?             // what the check found in the clip in use (a mirror flip or a cut), if anything
     public var loopScores: [String: Double] = [:]   // for each clip, how closely the loop's end matches its start (1 = as close as two neighbouring frames)
     public var loopDrift: [String: Double] = [:]    // for each clip, the share of the picture that drifts one way and so gets the slow dissolve (0…1)
@@ -188,7 +189,7 @@ public struct LoopProject: Codable, Equatable {
     public init() {}
     public var shownTitle: String { screenTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? title : screenTitle }
 
-    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, stillClouds, cameraShots }
+    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, stillClouds, cameraShots }
     public init(from d: Decoder) throws {                          // every field has a default, so older loop projects always open
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -251,6 +252,7 @@ public struct LoopProject: Codable, Equatable {
         loopDrift = try c.decodeIfPresent([String: Double].self, forKey: .loopDrift) ?? [:]
         thumbText = try c.decodeIfPresent(ThumbnailText.self, forKey: .thumbText) ?? ThumbnailText()
         thumbDesign = try c.decodeIfPresent(ThumbnailDesign.self, forKey: .thumbDesign)
+        ambient = try c.decodeIfPresent(AmbientMix.self, forKey: .ambient)
         if try c.decodeIfPresent(Bool.self, forKey: .scenesV2) != true {      // once, for a project from before 2.0.5
             if wasBoth { sceneChange = tracks.count > 1 ? .songs : .time }
             if let shown = clip, !sceneClips.isEmpty, !sceneClips.contains(shown) { sceneClips.insert(shown, at: 0) }     // it always played, so it stays in the list
@@ -285,17 +287,20 @@ public enum LoopVideo {
         do { try saveChecked(p, dir); return true } catch { return false }
     }
 
-    /// A new looping project: its own folder "<title> – looping video" (never overwriting another), with the songs copied in.
-    public static func create(songs: [URL], title: String, config: Config = .load()) async throws -> (LoopProject, URL) {
+    /// A new looping project: its own folder "<title> – looping video" (never overwriting another), with optional songs and/or an ambient soundscape.
+    public static func create(songs: [URL], title: String, ambient: AmbientMix? = nil, config: Config = .load()) async throws -> (LoopProject, URL) {
         let fm = FileManager.default
-        guard let first = songs.first else { throw MVError("Choose at least one song.") }
-        let base = (title.isEmpty ? first.deletingPathExtension().lastPathComponent : title).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackName = songs.first?.deletingPathExtension().lastPathComponent ?? ambient?.presetName ?? "Ambient Video"
+        let base = (cleanTitle.isEmpty ? fallbackName : cleanTitle).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         var dir = config.projectsRoot.appendingPathComponent("\(base) – looping video"), n = 2
         while fm.fileExists(atPath: dir.path) { dir = config.projectsRoot.appendingPathComponent("\(base) – looping video \(n)"); n += 1 }
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        var p = LoopProject(); p.title = title.isEmpty ? base : title
-        p.sceneChange = songs.count > 1 ? .songs : .time        // one song has no song changes
-        try await addTracks(&p, dir: dir, files: songs)
+        var p = LoopProject(); p.title = cleanTitle.isEmpty ? base : cleanTitle
+        p.ambient = ambient
+        p.sceneChange = songs.count > 1 ? .songs : .time        // one song or ambient-only has no song changes
+        if !songs.isEmpty { try await addTracks(&p, dir: dir, files: songs) }
+        else { try saveChecked(p, dir) }
         return (p, dir)
     }
     public static func create(song: URL, title: String, config: Config = .load()) async throws -> (LoopProject, URL) { try await create(songs: [song], title: title, config: config) }
@@ -343,7 +348,12 @@ public enum LoopVideo {
     }
 
     /// The plan of the music (needs every song listened to): which song plays when, the joins, and the exact length.
+    /// When there are no songs (ambient soundscape or silent loop), schedules the exact chosen length directly.
     public static func plan(_ p: LoopProject) -> LoopAudio.Plan? {
+        if p.tracks.isEmpty {
+            let secs = max(60.0, p.hours * 3600.0)
+            return LoopAudio.Plan(plays: [], total: secs, songsEnd: secs)
+        }
         let an = p.tracks.compactMap { p.analysis[$0.file] }
         guard !an.isEmpty, an.count == p.tracks.count else { return nil }
         return LoopAudio.plan(analyses: an, transition: p.effectiveTransition, crossfade: p.crossfade, gap: p.gap, evenVolume: p.effectiveEvenVolume,
@@ -1239,7 +1249,7 @@ public enum LoopVideo {
         guard p0.clip != nil else { throw MVError("Make or add the loop clip first.") }
         var p = p0
         try ensureAnalysis(&p, dir: dir)
-        guard let plan = plan(p), !plan.plays.isEmpty else { throw MVError("Add a song first.") }
+        guard let plan = plan(p), plan.total > 0 else { throw MVError("Add a song or choose a video length first.") }
         let start = max(0, min(from, plan.total - 1)), end = min(plan.total, start + seconds)
         let scenes = SceneTimeline(p, plan: plan, dir: dir, W: W, H: H, title: p.cards == .none ? nil : p.shownTitle)
         let cards = cardTimes(p, plan: plan), showTitle = p.cards != .none
@@ -1255,7 +1265,7 @@ public enum LoopVideo {
         guard writer.startWriting() else { throw MVError("The preview could not be started.") }
         writer.startSession(atSourceTime: .zero)
         // the sound for the whole sample first (it is short), then the pictures
-        let mixer = LoopAudio.Mixer(urls: p.tracks.map { dir.appendingPathComponent($0.file) }, plan: plan)
+        let mixer = LoopAudio.Mixer(urls: p.tracks.map { dir.appendingPathComponent($0.file) }, plan: plan, ambient: p.ambient, seed: stableSeed(p.id))
         var asbd = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
                                                mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
         var afmt: CMAudioFormatDescription?
@@ -1304,7 +1314,7 @@ public enum LoopVideo {
 
     /// Where the previews start: the beginning, around the first song change (or the first time a single song starts again), and the end.
     public static func previewStarts(_ p: LoopProject) -> (start: Double, change: Double?, end: Double)? {
-        guard let plan = plan(p), plan.plays.count >= 1 else { return nil }
+        guard let plan = plan(p), plan.total > 0 else { return nil }
         let change = plan.plays.count > 1 ? max(0, plan.plays[1].start - 20) : nil
         return (0, change, max(0, plan.total - 40))
     }
@@ -1316,10 +1326,9 @@ public enum LoopVideo {
     public static func render(_ p0: LoopProject, dir: URL, output: URL, W: Int = width, H: Int = height, progress: @escaping (String, Double) -> Void) async throws {
         try ExportHealth.loop(p0, work: dir).requireReady()
         guard p0.clip != nil else { throw MVError("Make or add the loop clip first.") }
-        guard !p0.tracks.isEmpty else { throw MVError("Add a song first.") }
         var p = p0
         try ensureAnalysis(&p, dir: dir) { ph, f in progress(ph, 0.01 * f) }
-        guard let plan = plan(p), !plan.plays.isEmpty else { throw MVError("The songs could not be read.") }
+        guard let plan = plan(p), plan.total > 0 else { throw MVError("The songs could not be read.") }
         let need = estimatedBytes(seconds: plan.total)
         if let free = freeBytes(at: output.deletingLastPathComponent()), free < need + 2_000_000_000 {
             throw MVError("This video needs about \(ByteCountFormatter.string(fromByteCount: need, countStyle: .file)) of free disk space, but only \(ByteCountFormatter.string(fromByteCount: free, countStyle: .file)) is free. Free some space or choose a shorter length.")
@@ -1392,7 +1401,7 @@ public enum LoopVideo {
                                                mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
         var afmt: CMAudioFormatDescription?
         CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &afmt)
-        let mixer = LoopAudio.Mixer(urls: p.tracks.map { dir.appendingPathComponent($0.file) }, plan: plan)
+        let mixer = LoopAudio.Mixer(urls: p.tracks.map { dir.appendingPathComponent($0.file) }, plan: plan, ambient: p.ambient, seed: stableSeed(p.id))
         let totalAudio = Int((Double(totalFrames) / Double(fps) * 48000).rounded())
         var chunk = [Float](repeating: 0, count: 4800 * 2)
         func audioBuffer(start: Int, count: Int) throws -> CMSampleBuffer? {

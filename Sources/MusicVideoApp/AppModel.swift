@@ -44,6 +44,9 @@ final class AppModel: ObservableObject {
     var triageTask: Task<Void, Never>?
     @Published var notice: String?
     @Published var config = Config.load()
+    @Published var noCaptions = false
+    @Published var noMusicDuration: Double = 180
+    @Published var setupAmbient = AmbientMix()
 
     @Published var draftSections: [PhotoSection]?
     @Published var draftShorts: [ShortClip] = []
@@ -300,7 +303,12 @@ final class AppModel: ObservableObject {
         startDraftSaving()
     }
 
-    var canStart: Bool { !isRecording && !busy && audioURL != nil && !title.trimmingCharacters(in: .whitespaces).isEmpty && !lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var canStart: Bool {
+        guard !isRecording && !busy && !title.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        let hasLyrics = !lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if audioURL != nil { return hasLyrics || noCaptions || setupAmbient.isActive }
+        return setupAmbient.isActive || noCaptions
+    }
     var estimatedImages: Int { previewSections.map { $0.count + 1 } ?? (audioDuration > 0 ? max(2, Int((audioDuration / 30).rounded()) + 1) : 0) }
     var missing: [Int] { plan.map(Pipeline.missing) ?? [] }
     var loadedCount: Int { plan.map { $0.sections.count + 1 - Pipeline.missing($0).count } ?? 0 }
@@ -654,10 +662,14 @@ final class AppModel: ObservableObject {
 
     // MARK: Step 1
     func start() {
-        guard let audio = audioURL else { return }
+        guard canStart else { return }
         config = Config.load()
         stage = .working; phase = "Starting…"; progress = 0
-        let t = title.trimmingCharacters(in: .whitespaces), s = subject, l = lyrics, every = 30.0, theme = settingTheme, notes = songNotes
+        let t = title.trimmingCharacters(in: .whitespaces), s = subject, l = noCaptions ? "" : lyrics, every = 20.0, theme = settingTheme, notes = songNotes
+        let audioPath = audioURL?.path ?? ""
+        let amb: AmbientMix? = setupAmbient.isActive ? setupAmbient : nil
+        let customDur: Double? = audioURL == nil ? noMusicDuration : nil
+        let showCaps = !noCaptions && !l.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let boundaries = draftKey == analysisKey ? draftSections.map(TimelineEditor.boundaries) : nil
         let shorts = timelineShorts
         let presetPrompt = StylePreset.all.first(where: { $0.id == selectedStylePreset })?.prompt ?? ""
@@ -673,13 +685,13 @@ final class AppModel: ObservableObject {
                 workDir = work
                 // the listening done earlier (words and their times) is reused, so the song is not heard twice
                 let cached = listenFolder.appendingPathComponent("transcript_words.json")
-                if FileManager.default.fileExists(atPath: cached.path) { try? FileManager.default.copyItem(at: cached, to: work.appendingPathComponent("transcript_words.json")) }
-                var made = try await Pipeline.plan(audioPath: audio.path, title: t, subject: s, lyrics: l, work: work, imageInterval: every, preferredStyle: presetPrompt, setting: theme, notes: notes, pictureBoundaries: boundaries, shorts: shorts, config: config, progress: handler)
+                if !audioPath.isEmpty, FileManager.default.fileExists(atPath: cached.path) { try? FileManager.default.copyItem(at: cached, to: work.appendingPathComponent("transcript_words.json")) }
+                let made = try await Pipeline.plan(audioPath: audioPath, title: t, subject: s, lyrics: l, work: work, imageInterval: every, preferredStyle: presetPrompt, setting: theme, notes: notes, pictureBoundaries: boundaries, shorts: shorts, showCaptions: showCaps, ambient: amb, customDuration: customDur, config: config, progress: handler)
                 plan = made
                 if savesDrafts { SongDraft.clear() }
                 draftSections = nil; draftShorts = []; draftKey = ""; editUndo = []; editRedo = []
                 projectBaseline = nil; outputURL = nil; renderedShorts = []
-                stage = .plan; remember(work); loadWaveform(); refreshOpenRouterCredits(silent: true)
+                stage = .plan; remember(work); if made.hasAudioFile { loadWaveform() }; refreshOpenRouterCredits(silent: true)
                 if lyricsMismatch {
                     notice = "Only \(Int(made.alignmentCoverage * 100))% of the lyrics were heard in this song (when the song is right, it is over 90%). Is this the right MP3, and are these its lyrics? Check before making pictures: they follow the lyrics and their timing."
                 }
@@ -693,6 +705,20 @@ final class AppModel: ObservableObject {
             }
             mainTask = nil
         }
+    }
+
+    func setShowCaptions(_ on: Bool) {
+        guard var p = plan else { return }
+        p.showCaptions = on; plan = p; persist()
+        if let w = workDir { Task { await live.load(plan: p, work: w, clip: nil, audio: Pipeline.audioURL(p, work: w)) } }
+    }
+
+    func setPlanAmbient(_ mix: AmbientMix) {
+        guard var p = plan else { return }
+        var clean = mix; clean.sanitize()
+        p.ambient = clean.isActive ? clean : nil
+        plan = p; persist()
+        if let w = workDir { Task { await live.load(plan: p, work: w, clip: nil, audio: Pipeline.audioURL(p, work: w)) } }
     }
 
     // MARK: Step 2

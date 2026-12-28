@@ -9,7 +9,7 @@ public struct ExportHealth {
     public func requireReady() throws { if !errors.isEmpty { throw MVError(text) } }
     public static func music(_ plan: Plan, work: URL, height: Int = 1080, short: ShortClip? = nil) -> ExportHealth {
         var result = ExportHealth()
-        if !FileManager.default.fileExists(atPath: Pipeline.audioURL(plan, work: work).path) { result.errors.append("The song file is missing. Restore it before exporting.") }
+        if plan.hasAudioFile && !FileManager.default.fileExists(atPath: Pipeline.audioURL(plan, work: work).path) { result.errors.append("The song file is missing. Restore it before exporting.") }
         let media = short.map { FrameComposer.clip(plan, to: $0).sections } ?? ([plan.intro] + plan.sections)
         for (index, section) in TimelineEditor.renderSections(media).enumerated() {
             let label = index == 0 ? "Title card" : "Picture \(index)"

@@ -24,6 +24,8 @@ final class LivePreview: ObservableObject {
     private var clockAnchor: Date?
     private var clockStart = 0.0
     private var player: AVAudioPlayer?
+    private var ambientPlayer: AmbientLivePlayer?
+    private var ambientMix: AmbientMix?
     private var timer: Timer?
     private var busy = false
     private var pending: Double?
@@ -69,7 +71,7 @@ final class LivePreview: ObservableObject {
             var s = clip != nil ? VideoSettings(height: 960) : VideoSettings(height: 540)
             if clip != nil { s.width = 540 }
             var beats: [Double] = []
-            if let c = clip, c.dynamic {
+            if let c = clip, c.dynamic, plan.hasAudioFile {
                 let st = ShortStyle.make(seed: c.styleSeed, clip: c)
                 if st.pulse > 0 || !st.calm { beats = await BeatDetector.beats(audioPath: audio.path, start: c.start, end: c.end, work: work) }
             }
@@ -83,7 +85,17 @@ final class LivePreview: ObservableObject {
         frameGeneration = UUID()
         preparingPhase = "Rendering first frame…"; preparingProgress = 0.9
         composer = built; key = sig; captionY = cap
-        if let p = try? AVAudioPlayer(contentsOf: audio) { player = p; p.prepareToPlay() }
+        ambientMix = (plan.ambient?.isActive == true) ? plan.ambient : nil
+        if let amb = ambientMix {
+            if let ap = ambientPlayer { ap.update(mix: amb) } else { ambientPlayer = AmbientLivePlayer(mix: amb) }
+        } else {
+            ambientPlayer?.stop(); ambientPlayer = nil
+        }
+        if plan.hasAudioFile, let p = try? AVAudioPlayer(contentsOf: audio) {
+            player = p; p.prepareToPlay()
+        } else {
+            player = nil
+        }
         render(at: min(time, max(0, duration - 0.1)))
         preparingProgress = 1.0; preparing = false
     }
@@ -127,13 +139,17 @@ final class LivePreview: ObservableObject {
     // MARK: playback
     func toggle() {
         if playing { pause(); return }
-        guard let p = player else { return }
+        guard composer != nil else { return }
         if time >= duration - 0.05 { time = 0 }
-        let audioTime = audioStart + time
-        p.currentTime = max(0, audioTime)
-        p.volume = fadeIn && time < 0.1 ? 0 : 1
-        if audioTime < 0 { p.play(atTime: p.deviceCurrentTime - audioTime) } else { p.play() }
-        if fadeIn && time < 0.1 { p.setVolume(1, fadeDuration: 1.8) }
+        let songVol = Float(ambientMix?.musicVolume ?? 1.0)
+        if let p = player {
+            let audioTime = audioStart + time
+            p.currentTime = max(0, audioTime)
+            p.volume = fadeIn && time < 0.1 ? 0 : songVol
+            if audioTime < 0 { p.play(atTime: p.deviceCurrentTime - audioTime) } else { p.play() }
+            if fadeIn && time < 0.1 { p.setVolume(songVol, fadeDuration: 1.8) }
+        }
+        if let ap = ambientPlayer { try? ap.start() }
         clockAnchor = Date(); clockStart = time; playing = true
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
@@ -146,7 +162,7 @@ final class LivePreview: ObservableObject {
         }
     }
 
-    func pause() { timer?.invalidate(); timer = nil; player?.pause(); playing = false; clockAnchor = nil }
+    func pause() { timer?.invalidate(); timer = nil; player?.pause(); ambientPlayer?.stop(); playing = false; clockAnchor = nil }
 }
 
 /// The preview with draggable captions, a safe-zone overlay and transport controls.

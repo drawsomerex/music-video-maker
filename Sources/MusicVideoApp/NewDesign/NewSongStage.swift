@@ -49,8 +49,24 @@ struct NewMusicSongStage: View {
             }
             ClassicalHeading(text: "The song")
             if recordingMode { NewRecordCard() } else { songCard }
-            CLink(title: recordingMode ? "Use a file instead" : "or record it as it plays") { model.audioInputMode = recordingMode ? 0 : 1 }
-                .help("Record a song that is playing on this Mac (for example from a web page) instead of choosing a saved file.")
+            HStack {
+                CLink(title: recordingMode ? "Use a file instead" : "or record it as it plays") { model.audioInputMode = recordingMode ? 0 : 1 }
+                    .help("Record a song that is playing on this Mac (for example from a web page) instead of choosing a saved file.")
+                if model.audioURL != nil {
+                    Spacer()
+                    CLink(title: "Remove song") { model.audioURL = nil; model.audioDuration = 0 }
+                }
+            }
+            if model.audioURL == nil {
+                HStack {
+                    Text("Video length (no music)").font(Classical.body(12, weight: .semibold)).foregroundStyle(Classical.neutral800)
+                    Spacer()
+                    Picker("", selection: $model.noMusicDuration) {
+                        Text("1 min").tag(60.0); Text("2 min").tag(120.0); Text("3 min").tag(180.0); Text("5 min").tag(300.0); Text("10 min").tag(600.0)
+                    }.labelsHidden().fixedSize()
+                }.help("How long the video will be when you are not adding a song file.")
+            }
+            AmbientSoundscapeRow(mix: $model.setupAmbient, hasSongs: model.audioURL != nil, label: "Ambient soundscape (optional)")
             CField(label: "Title", prompt: "e.g. Highway Lights", text: $model.title)
                 .help("The name of your song. It appears on the opening title card and names the folder where everything is saved.")
             CField(label: "Subtitle on the title card", note: "optional", prompt: "e.g. A ballad of the Oklahoma oil boom", text: $model.subject)
@@ -101,23 +117,37 @@ struct NewMusicSongStage: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 ClassicalHeading(text: "Lyrics")
+                Toggle("No captions", isOn: $model.noCaptions).toggleStyle(.checkbox).font(Classical.body(12))
+                    .help("Skips lyrics and captions completely — ideal for instrumental, ambient music, or nature soundscapes.")
+                if !model.noCaptions {
                 HStack(spacing: 0) {
                     ForEach([(0, "Type or paste"), (1, "Pictures & Shorts")], id: \.0) { id, t in
                         Button { lyricMode = id } label: { Text(t).font(Classical.body(11, weight: lyricMode == id ? .semibold : .regular)).foregroundStyle(lyricMode == id ? Classical.accent700 : Classical.neutral600).padding(.horizontal, 8).padding(.vertical, 4).background(lyricMode == id ? Classical.accent100 : Color.clear) }.buttonStyle(.plain)
                     }
                 }.overlay(RoundedRectangle(cornerRadius: 4).stroke(Classical.divider, lineWidth: 1))
                     .help("“Type or paste” edits your lyrics. “Pictures & Shorts” has separate controls for picture changes and independent Shorts.")
+                }
                 if model.liveTranscribing { HStack(spacing: 4) { ProgressView().controlSize(.mini); Text("Writing the words as they play…").font(Classical.body(11)).foregroundStyle(Classical.accent700) } }
                 Spacer()
-                CLink(title: "Paste") { model.pasteOverLyrics() }.help("Replaces the lyrics below with whatever you last copied (Command-C), for example from a lyrics web page.")
+                if !model.noCaptions {
+                    CLink(title: "Paste") { model.pasteOverLyrics() }.help("Replaces the lyrics below with whatever you last copied (Command-C), for example from a lyrics web page.")
+                }
                 if model.audioURL != nil && !model.isRecording {
-                    CLink(title: "Write them from the song") { model.transcribeLoadedAudio() }.disabled(model.busy)
-                        .help("The app listens to the song and types out the lyrics for you. Check them afterwards.")
+                    if !model.noCaptions {
+                        CLink(title: "Write them from the song") { model.transcribeLoadedAudio() }.disabled(model.busy)
+                            .help("The app listens to the song and types out the lyrics for you. Check them afterwards.")
+                    }
                     CLink(title: "Cut the silence at the start and end") { model.trimLoadedAudioSilence() }.disabled(model.busy)
                         .help("Trims empty silence from the beginning and end of the song.")
                 }
             }
-            if lyricMode == 1 { LyricDividerView() } else {
+            if model.noCaptions {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("No captions mode is on.").font(Classical.body(14, weight: .semibold))
+                    Text("Leave lyrics blank — the app will create evenly paced picture sections across your music or ambient soundscape, with zero text or dark bar at the bottom of the video.")
+                        .font(Classical.body(13)).foregroundStyle(Classical.neutral600).fixedSize(horizontal: false, vertical: true)
+                }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Classical.paper).overlay(RoundedRectangle(cornerRadius: 4).stroke(Classical.divider, lineWidth: 1))
+            } else if lyricMode == 1 { LyricDividerView() } else {
             TextEditor(text: $model.lyrics).font(Classical.body(14)).scrollContentBackground(.hidden).padding(10).background(Classical.paper)
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(model.isRecording ? Classical.warn : Classical.divider, lineWidth: 1))
                 .overlay(alignment: .topLeading) {
