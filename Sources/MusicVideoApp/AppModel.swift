@@ -726,9 +726,15 @@ final class AppModel: ObservableObject {
     }
 
     func chooseReplacementAudio() {
-        guard var p = plan, let w = workDir else { return }
+        guard let p = plan, let _ = workDir else { return }
         let o = NSOpenPanel(); o.allowedContentTypes = [.audio]; o.message = "Choose a different audio file for previews and export"
         guard o.runModal() == .OK, let src = o.url else { return }
+        _ = p
+        applyReplacementAudio(from: src, displayName: src.lastPathComponent)
+    }
+
+    func applyReplacementAudio(from src: URL, displayName: String) {
+        guard var p = plan, let w = workDir else { return }
         let ext = src.pathExtension.isEmpty ? "mp3" : src.pathExtension.lowercased()
         let name = "export-audio.\(ext)"
         let dst = w.appendingPathComponent(name)
@@ -739,7 +745,7 @@ final class AppModel: ObservableObject {
             if FileManager.default.fileExists(atPath: dst.path) { try FileManager.default.removeItem(at: dst) }
             try FileManager.default.copyItem(at: src, to: dst)
             p.exportAudioFile = name
-            p.exportAudioName = src.lastPathComponent
+            p.exportAudioName = displayName
             plan = p; persist()
             Task { await live.load(plan: p, work: w, clip: nil, audio: Pipeline.audioURL(p, work: w)) }
         } catch {

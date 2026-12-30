@@ -154,7 +154,7 @@ extension Pipeline {
         guard content.count > 2 else { return (nil, 0) }
         var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!); req.httpMethod = "POST"; req.timeoutInterval = 90
         req.setValue("Bearer \(config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization"); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "google/gemini-2.5-flash-lite", "temperature": 0, "usage": ["include": true], "messages": [["role": "user", "content": content]]] as [String: Any])
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "meta/muse-ember-1.1", "temperature": 0, "usage": ["include": true], "messages": [["role": "user", "content": content]]] as [String: Any])
         guard let (d, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let ch = (j["choices"] as? [[String: Any]])?.first, let msg = (ch["message"] as? [String: Any])?["content"] as? String else { return (nil, 0) }
         let cost = ((j["usage"] as? [String: Any])?["cost"] as? NSNumber)?.doubleValue ?? 0
@@ -185,7 +185,7 @@ extension Pipeline {
         var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!); req.httpMethod = "POST"; req.timeoutInterval = 60
         req.setValue("Bearer \(config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization"); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let content: [[String: Any]] = [["type": "text", "text": text], ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + (data as Data).base64EncodedString()]]]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "google/gemini-2.5-flash-lite", "temperature": 0, "usage": ["include": true], "messages": [["role": "user", "content": content]]] as [String: Any])
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "meta/muse-ember-1.1", "temperature": 0, "usage": ["include": true], "messages": [["role": "user", "content": content]]] as [String: Any])
         guard let (d, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let ch = (j["choices"] as? [[String: Any]])?.first, let msg = (ch["message"] as? [String: Any])?["content"] as? String,
               let o = OMLX.json(from: msg) as? [String: Any], let arr = o["points"] as? [[String: Any]], arr.count >= 2 else { return nil }

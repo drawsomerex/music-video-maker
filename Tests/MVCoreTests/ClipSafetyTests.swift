@@ -18,12 +18,13 @@ final class ClipSafetyTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }; return dir
     }
     func testDurationAndBillingAreSharedAndBackwardCompatible() throws {
-        for seconds in [3, 5, 8, 15] {
+        // TBC Mischief 2 supports 5, 10, or 15 s at 768p ($0.02/s).
+        for (seconds, gen) in [(3, 5), (5, 5), (8, 10), (15, 15)] {
             let o = ClipOptions(seconds: seconds)
-            XCTAssertEqual(o.generatedSeconds(), max(5, seconds))
+            XCTAssertEqual(o.generatedSeconds(), gen)
             XCTAssertEqual(o.usedSeconds(), seconds)
-            XCTAssertEqual(o.price(perSecond768: 0.036), Double(max(5, seconds)) * 0.036)
-            XCTAssertEqual(ClipOptions(seconds: seconds, sharp: true).price(perSecond768: 0.036), Double(max(5, seconds)) * 0.10)
+            XCTAssertEqual(o.price(perSecond768: 0.02), Double(gen) * 0.02, accuracy: 0.0001)
+            XCTAssertEqual(ClipOptions(seconds: seconds, sharp: true).price(perSecond768: 0.02), Double(gen) * 0.02, accuracy: 0.0001)
         }
         let old = try JSONDecoder().decode(LoopProject.self, from: Data(#"{"id":"old","title":"Old"}"#.utf8))
         XCTAssertNil(old.clipLength); XCTAssertFalse(old.sharpClip)

@@ -7,6 +7,7 @@ struct NewExportStage: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var nd: NewDesignState
     @State private var confirmMissing = false
+    @State private var showLyria = false
 
     var plan: Plan? { model.plan }
     var health: ExportHealth? { plan.flatMap { p in model.workDir.map { ExportHealth.music(p, work: $0, height: model.quality) } } }
@@ -34,6 +35,13 @@ struct NewExportStage: View {
             } message: { Text("\(model.missing.count) of the pictures are blank. They get a plain background colour in the video.") }
             .sheet(isPresented: $model.showFullPreview, onDismiss: { model.live.pause() }) {
                 PreviewSheet(title: plan?.title ?? "Video").environmentObject(model)
+            }
+            .sheet(isPresented: $showLyria) {
+                let ref = plan.flatMap { p in model.workDir.flatMap { p.hasAudioFile ? Pipeline.audioURL(p, work: $0) : nil } }
+                LyriaSheet(referenceAudioURL: ref, onSave: { url, name in
+                    model.applyReplacementAudio(from: url, displayName: "\(name).mp3")
+                }, actionLabel: "Use as Export Audio")
+                .environmentObject(model)
             }
         }
     }
@@ -93,6 +101,8 @@ struct NewExportStage: View {
                         Spacer(minLength: 8)
                         Button("Use different audio…") { model.chooseReplacementAudio() }.buttonStyle(.classicalSmall)
                             .help("Choose a different MP3, WAV, or M4A to play in previews and export under these scenes.")
+                        Button("Lyria 4 ($0.10)…") { showLyria = true }.buttonStyle(.classicalSmall)
+                            .help("Generate a new 48 kHz instrumental or remix your current song with Google Lyria 4 via OpenRouter ($0.10 flat per song).")
                     }
                 }
                 AmbientSoundscapeRow(

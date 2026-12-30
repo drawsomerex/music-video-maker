@@ -417,7 +417,7 @@ public struct Config: Codable {
     public var llmModel: String = ""
     public var projectsFolder: String = ""    // where project folders are created (blank = ~/Movies/Music Videos)
     public var outputFolder: String = ""      // where finished videos & Shorts go (blank = next to each project)
-    public var openRouterKey: String = ""     // OpenRouter API key for image generation (openai/gpt-image-2.5-sunburst)
+    public var openRouterKey: String = ""     // OpenRouter API key for image/video/music/AI generation
     public var website: String = ""           // your website: added to every YouTube description (blank = none)
     public var tipJar: String = ""            // your tip jar link (Ko-fi, Buy Me a Coffee, PayPal…): added to every YouTube description
     public var logo: String = ""              // your logo (a file in the app's own folder): put small in a corner of every YouTube thumbnail (blank = none)
@@ -497,16 +497,15 @@ public struct Config: Codable {
 }
 
 /// A named picture style that is added to every picture prompt. Built-in presets can be edited or removed and you can add your own (see `StyleLibrary`).
-/// How the picture maker draws: High (the most detail, about 4¢ a picture) or Medium (cheaper, about 1¢).
+/// How the picture maker draws: High (2K, ≈2.8¢ with reference) or Medium (1K, ≈2¢).
 public enum PictureQuality: String, Codable, CaseIterable, Sendable {
     case high, medium
-    public var name: String { self == .high ? "High (best detail)" : "Medium (cheaper)" }
-    /// About what one picture costs (a test in October 2026: 3.3¢ and 0.9¢, plus a little for reference pictures).
-    public var estimate: Double { self == .high ? 0.04 : 0.012 }
-    /// "Make highest quality" only (never a choice for first drawings): the picture maker's level above High. Measured October 2026:
-    /// 5.8¢ on its own, 6.9¢ with the picture attached, about 45 seconds; the same 1536×864 with finer detail. ("max" was 12.9¢ for little more.)
-    public static let enhanceLevel = "xhigh"
-    public static let enhanceEstimate = 0.07
+    public var name: String { self == .high ? "High (2K best detail)" : "Medium (1K cheaper)" }
+    /// Measured Dec 2026 on `bytedance-seed/seedream-5-5`: 2.0¢ base, 2.8¢ with reference image attached.
+    public var estimate: Double { self == .high ? 0.028 : 0.020 }
+    /// Redraw/enhance level kept for backward compatibility; Seedream 5.5 renders natively at 2K (`2048×1152`).
+    public static let enhanceLevel = "2K"
+    public static let enhanceEstimate = 0.028
 }
 
 /// How bright the pictures are. Bright unless you choose otherwise: the scene decides the time of day and the weather, this decides how light it looks.

@@ -4,7 +4,7 @@
 import Foundation
 
 public enum PictureCheck {
-    public static let model = "google/gemini-2.5-flash-lite"
+    public static let model = "meta/muse-ember-1.1"
 
     public struct Result: Sendable { public var problem: String?; public var fix: String?; public var cost: Double }
 

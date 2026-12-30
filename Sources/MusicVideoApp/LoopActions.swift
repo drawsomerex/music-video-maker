@@ -56,9 +56,14 @@ extension AppModel {
     func loopRemoveSong(_ id: String) { editLoop { p in LoopVideo.pinSongClips(&p); p.tracks.removeAll { $0.id == id } } }
 
     func loopChooseReplacementAudio() {
-        guard let d = loopDir else { return }
+        guard loopDir != nil else { return }
         let o = NSOpenPanel(); o.allowedContentTypes = [.audio]; o.message = "Choose a different audio file for previews and export"
         guard o.runModal() == .OK, let src = o.url else { return }
+        loopApplyReplacementAudio(from: src, displayName: src.lastPathComponent)
+    }
+
+    func loopApplyReplacementAudio(from src: URL, displayName: String) {
+        guard let d = loopDir else { return }
         let ext = src.pathExtension.isEmpty ? "mp3" : src.pathExtension.lowercased()
         let name = "export-audio.\(ext)"
         let dst = d.appendingPathComponent(name)
@@ -70,7 +75,7 @@ extension AppModel {
             try FileManager.default.copyItem(at: src, to: dst)
             editLoop { p in
                 p.exportAudioFile = name
-                p.exportAudioName = src.lastPathComponent
+                p.exportAudioName = displayName
                 p.analysis.removeValue(forKey: name)
             }
         } catch {

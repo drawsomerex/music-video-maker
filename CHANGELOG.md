@@ -4,6 +4,11 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+- **Upgraded all OpenRouter models (blind-test winners — 33% to 88% cheaper):**
+  - **Images:** switched from `openai/gpt-image-2.5-sunburst` (`1536×864`, ~4.2¢) to **`bytedance-seed/seedream-5-5`** (**`2048×1152` 2K**, 2.0¢ base / 2.8¢ with reference — **33–39% cheaper**, +78% pixels, faster).
+  - **Video clips & loops:** switched from `heygen/heygen-video-1` (`$0.035/s`, `first_frame` only) to **`tbc/mischief-2`** (**`$0.020/s`**, **43% cheaper**, 5/10/15s at 768p) with **native `first_frame == last_frame` seamless looping** for looping video scenes (42% cleaner loop seams).
+  - **AI Director & Vision checks:** fixed the broken **Director Mode** (previous `google/gemini-2.5-flash` was removed from OpenRouter / HTTP 404) and switched Director + all picture/motion/prompt/realism checks to **`meta/muse-ember-1.1`** (`$0.07/$0.35` per 1M tokens — ~25–30% cheaper than `gemini-2.5-flash-lite`, ~88% cheaper than old Director).
+- **New: Google Lyria 4 music generation & remixing ($0.10 flat per song):** click **Lyria 4 ($0.10)…** inside Preview, Export, or Looping Video Export to generate a full 48 kHz stereo MP3 instrumental — or remix your current song into a matching alternate arrangement — right inside the app (both designs).
 
 ## [2.0.19] - 2026-12-30
 - **Export without music or swap in different audio (with live previews):** plan a Music Video or Looping Video from a song so the scenes and pacing match it, then uncheck **Include input song audio** to export a clean, silent (or ambient-only) video — or click **Use different audio…** to drop in a different MP3, WAV, or M4A track right inside the app. Both options work live in **Previews**, **Full Export**, and **Shorts** across both Original Design and New Design while keeping your original song and scene timings untouched.

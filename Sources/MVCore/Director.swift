@@ -43,7 +43,7 @@ public struct LoopTreatment: Codable, Sendable {
 }
 
 public enum Director {
-    public static let model = "google/gemini-2.5-flash"
+    public static let model = "meta/muse-ember-1.1"
 
     /// The rules every plan follows (what makes a music video artistic rather than a slideshow).
     static let craft = """
@@ -226,7 +226,7 @@ public enum Director {
         var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!); req.httpMethod = "POST"; req.timeoutInterval = 60
         req.setValue("Bearer \(config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization"); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let content: [[String: Any]] = [["type": "text", "text": text], ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + jpeg.base64EncodedString()]]]
-        guard let body = try? JSONSerialization.data(withJSONObject: ["model": "google/gemini-2.5-flash-lite", "temperature": 0.1, "response_format": ["type": "json_object"], "usage": ["include": true],
+        guard let body = try? JSONSerialization.data(withJSONObject: ["model": model, "temperature": 0.1, "response_format": ["type": "json_object"], "usage": ["include": true],
                                                                       "messages": [["role": "user", "content": content]]] as [String: Any]) else { return nil }
         req.httpBody = body
         guard let (d, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,

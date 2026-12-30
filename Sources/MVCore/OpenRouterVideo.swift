@@ -1,34 +1,39 @@
-// HeyGen video clips through OpenRouter: one picture in (the first frame), a few seconds of video out.
+// TBC Mischief 2 video clips through OpenRouter: one picture in (first frame), optional last frame for native seamless loops.
 import Foundation
 import AVFoundation
 
 public enum OpenRouterVideo {
-    public static let model = "heygen/heygen-video-1"
+    public static let model = "tbc/mischief-2"
     public static let resolution = "768p"
     public static let minSeconds = 5, maxSeconds = 15
-    public static let fallbackPricePerSecond = 0.036            // the list price at 768p; HeyGen has been billing half of it during a promotion
+    public static let supportedDurations = [5, 10, 15]
+    public static let fallbackPricePerSecond = 0.02              // $0.02/s at 768p (2 cents/sec = $0.10 per 5s, $0.30 per 15s)
 
     public struct Clip { public var data: Data; public var costUSD: Double?; public var jobID: String }
 
-    /// The list price per second from OpenRouter (so the number shown before spending is the real list price).
+    /// The list price per second from OpenRouter (supports both `duration_seconds_768p` and `cents_per_video_output_second_768p`).
     public static func pricePerSecond() async -> Double {
         guard let url = URL(string: "https://openrouter.ai/api/v1/videos/models"), let (d, _) = try? await URLSession.shared.data(from: url),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let arr = j["data"] as? [[String: Any]],
-              let m = arr.first(where: { ($0["id"] as? String) == model }), let sk = m["pricing_skus"] as? [String: Any],
-              let p = (sk["duration_seconds_\(resolution)"] as? String).flatMap(Double.init) else { return fallbackPricePerSecond }
-        return p
+              let m = arr.first(where: { ($0["id"] as? String) == model }), let sk = m["pricing_skus"] as? [String: Any] else { return fallbackPricePerSecond }
+        if let p = (sk["duration_seconds_\(resolution)"] as? String).flatMap(Double.init) { return p }
+        if let cents = (sk["cents_per_video_output_second_\(resolution)"] as? String).flatMap(Double.init) { return cents / 100.0 }
+        return fallbackPricePerSecond
     }
 
-    public static func formatPrice(_ usd: Double) -> String { usd < 1 ? String(format: "$%.2f", usd) : String(format: "$%.2f", usd) }
+    public static func formatPrice(_ usd: Double) -> String { String(format: "$%.2f", usd) }
 
-    /// Clip length for a section: its length rounded up to whole seconds, between 5 and 15.
-    public static func clipSeconds(forSectionSeconds s: Double) -> Int { guard s.isFinite else { return maxSeconds }; return Int(min(Double(maxSeconds), max(Double(minSeconds), ceil(s - 0.001)))) }
+    /// Clip length snapped to the closest duration supported by TBC Mischief 2 (5, 10, or 15 seconds).
+    public static func clipSeconds(forSectionSeconds s: Double) -> Int {
+        guard s.isFinite else { return maxSeconds }
+        let clamped = min(Double(maxSeconds), max(Double(minSeconds), s))
+        return supportedDurations.min(by: { abs(Double($0) - clamped) < abs(Double($1) - clamped) }) ?? 15
+    }
 
-    /// Makes one clip from a first-frame picture. `onPhase` reports progress text. Records accepted jobs before polling. A local Stop does not cancel a provider charge.
-    /// `exactPrompt`: HeyGen follows the prompt word for word instead of rewriting it first (its "prompt enhancement" off), for a fully written brief.
-    public static func generate(prompt: String, firstFrameJPEG: Data, seconds: Int, apiKey: String, resolution res: String = OpenRouterVideo.resolution, seed: Int? = nil, exactPrompt: Bool = false,
+    /// Makes one clip from a first-frame picture (and optional `lastFrameJPEG` for native seamless loops).
+    public static func generate(prompt: String, firstFrameJPEG: Data, lastFrameJPEG: Data? = nil, seconds: Int, apiKey: String, resolution res: String = OpenRouterVideo.resolution, seed: Int? = nil, exactPrompt: Bool = false,
                                 onJob: ((String) throws -> Void)? = nil, onPhase: ((String) -> Void)? = nil) async throws -> Clip {
-        guard (minSeconds...maxSeconds).contains(seconds) else { throw MVError("HeyGen orders must be between 5 and 15 seconds.") }
+        let validSeconds = supportedDurations.contains(seconds) ? seconds : clipSeconds(forSectionSeconds: Double(seconds))
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw MVError("Enter your OpenRouter API key first.") }
         func request(_ method: String, _ url: String, body: [String: Any]? = nil, retrying: Set<Int> = []) async throws -> (Int, Data) {
@@ -44,19 +49,27 @@ public enum OpenRouterVideo {
             if let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let e = j["error"] as? [String: Any], let m = e["message"] as? String { return m }
             return String(data: d, encoding: .utf8)?.prefix(200).description ?? "unknown error"
         }
-        // HeyGen controls its own audio. OpenRouter rejects requests that set generate_audio for this model.
+        // TBC Mischief 2 supports 768p, 5/10/15s, first_frame + optional last_frame (native seamless loop!), generate_audio: false.
+        let effRes = (model == "tbc/mischief-2") ? "768p" : res
+        var frames: [[String: Any]] = [
+            ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + firstFrameJPEG.base64EncodedString()], "frame_type": "first_frame"]
+        ]
+        if let lastFrameJPEG {
+            frames.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + lastFrameJPEG.base64EncodedString()], "frame_type": "last_frame"])
+        }
         var body: [String: Any] = [
-            "model": model, "prompt": prompt, "duration": seconds, "resolution": res, "aspect_ratio": "16:9",
-            "frame_images": [["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + firstFrameJPEG.base64EncodedString()], "frame_type": "first_frame"]]]
-        if let seed { body["seed"] = seed }
-        if exactPrompt { body["provider"] = ["options": ["heygen": ["parameters": ["prompt_enhancement": "disabled"]]]] }
-        onPhase?("Sending the picture to HeyGen…")
+            "model": model, "prompt": prompt, "duration": validSeconds, "resolution": effRes, "aspect_ratio": "16:9",
+            "generate_audio": false,
+            "frame_images": frames
+        ]
+        _ = seed; _ = exactPrompt
+        onPhase?("Sending the picture to TBC Mischief 2…")
         let (st, d) = try await request("POST", "https://openrouter.ai/api/v1/videos", body: body, retrying: [429])
         guard (200..<300).contains(st), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let id = j["id"] as? String else {
             if st == 402 { throw MVError(OpenRouter.creditMessage) }
             throw MVError("The clip request did not complete. Check OpenRouter activity before ordering again: \(message(d))")
         }
-        do { try onJob?(id) } catch { throw MVError("HeyGen accepted job \(id), but its recovery record could not be saved: \(error.localizedDescription). Keep this job ID and check OpenRouter activity before trying again.") }
+        do { try onJob?(id) } catch { throw MVError("Video job \(id) was accepted, but its recovery record could not be saved: \(error.localizedDescription). Keep this job ID and check OpenRouter activity before trying again.") }
         let poll = (j["polling_url"] as? String) ?? "https://openrouter.ai/api/v1/videos/\(id)"
         let started = Date()
         while true {
@@ -71,7 +84,7 @@ public enum OpenRouterVideo {
             guard (200..<300).contains(statusCode) else { throw MVError("Could not check paid job \(id) (HTTP \(statusCode)). It remains available for recovery; do not order it again.") }
             guard let pj = try? JSONSerialization.jsonObject(with: pd) as? [String: Any] else { continue }
             let status = pj["status"] as? String ?? ""
-            onPhase?("HeyGen is making the clip (\(Int(Date().timeIntervalSince(started))) s)…")
+            onPhase?("Making the clip (\(Int(Date().timeIntervalSince(started))) s)…")
             if status == "failed" || status == "cancelled" || status == "expired" { throw MVError("The clip \(status): \(message(pd)). Check your OpenRouter activity before trying again.") }
             if status == "completed" {
                 let cost = ((pj["usage"] as? [String: Any])?["cost"] as? NSNumber)?.doubleValue

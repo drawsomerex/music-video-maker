@@ -495,7 +495,7 @@ public enum Pipeline {
         let q = "A reference photo shows this \(what): \(note)\nA picture is to be drawn of: \(idea)\nDoes the picture show that same \(what) (so the photo should guide it)? Answer only yes or no."
         var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!); req.httpMethod = "POST"; req.timeoutInterval = 30
         req.setValue("Bearer \(config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization"); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        guard let body = try? JSONSerialization.data(withJSONObject: ["model": "google/gemini-2.5-flash-lite", "temperature": 0, "max_tokens": 5, "usage": ["include": true],
+        guard let body = try? JSONSerialization.data(withJSONObject: ["model": "meta/muse-ember-1.1", "temperature": 0, "max_tokens": 5, "usage": ["include": true],
                                                                       "messages": [["role": "user", "content": q]]] as [String: Any]) else { return (true, 0) }
         req.httpBody = body
         guard let (d, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
@@ -521,7 +521,7 @@ public enum Pipeline {
         var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!); req.httpMethod = "POST"; req.timeoutInterval = 60
         req.setValue("Bearer \(config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization"); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let content: [[String: Any]] = [["type": "text", "text": text], ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + jpeg.base64EncodedString()]]]
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["model": "google/gemini-2.5-flash-lite", "temperature": 0.2, "response_format": ["type": "json_object"], "usage": ["include": true], "messages": [["role": "user", "content": content]]] as [String: Any])
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["model": "meta/muse-ember-1.1", "temperature": 0.2, "response_format": ["type": "json_object"], "usage": ["include": true], "messages": [["role": "user", "content": content]]] as [String: Any])
         var got: (r: (mainly: NextFocus, sentence: String), j: [String: Any])? = nil
         for _ in 0..<2 where got == nil {                    // one more try when the answer can't be read
             let (d, resp) = try await OpenRouterRetry.data(for: req)
@@ -864,7 +864,7 @@ public enum Pipeline {
             plan.totalGenerationCostUSD += loc.cost
         }
 
-        let label = "gpt-image-2.5-sunburst (\(OpenRouter.formatUSD(gen.costUSD)))"
+        let label = "seedream-5-5 (\(OpenRouter.formatUSD(gen.costUSD)))"
         if index < 0 {
             if !plan.intro.candidates.isEmpty {
                 plan.intro.candidates[plan.intro.selected].provider = "OpenRouter"

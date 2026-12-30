@@ -40,6 +40,7 @@ struct LoopView: View {
     @State private var moveStyle = 0                // the scene's clip: 0 a moving loop (HeyGen), 1 slow pan and zoom (Ken Burns), 2 a still picture
     @State private var showSubject = false
     @State private var confirmAddScene = false
+    @State private var showLyria = false
 
     var p: LoopProject { model.loopProject ?? LoopProject() }
     func bind<T>(_ k: WritableKeyPath<LoopProject, T>) -> Binding<T> { Binding(get: { p[keyPath: k] }, set: { v in model.editLoop { $0[keyPath: k] = v } }) }
@@ -106,6 +107,13 @@ struct LoopView: View {
         .alert("Notice", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) { Button("OK", role: .cancel) {} } message: { Text(model.notice ?? "") }
         .sheet(isPresented: $model.showOpenRouterKeySheet) { OpenRouterKeySheet().environmentObject(model) }
         .sheet(isPresented: $showSubject) { FindPictureSheet(set: { model.loopSetReference($0) }) }
+        .sheet(isPresented: $showLyria) {
+            let ref = p.tracks.first.flatMap { t in model.loopDir?.appendingPathComponent(t.file) }
+            LyriaSheet(referenceAudioURL: ref, onSave: { url, name in
+                model.loopApplyReplacementAudio(from: url, displayName: "\(name).mp3")
+            }, actionLabel: "Use as Export Audio")
+            .environmentObject(model)
+        }
         .sheet(isPresented: Binding(get: { model.loopSample != nil }, set: { if !$0 { model.loopSample = nil } })) {
             let portrait = model.loopSample?.lastPathComponent == "short-preview.mp4"
             VStack(spacing: 12) {
@@ -767,6 +775,8 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                         }
                         Button(p.hasReplacementAudio ? "Change…" : "Choose audio…") { model.loopChooseReplacementAudio() }.controlSize(.small)
                             .help("Replaces the input songs in previews, the long video, and Shorts with another MP3, WAV, or M4A while keeping all your scenes and timing.")
+                        Button("Lyria 4 ($0.10)…") { showLyria = true }.controlSize(.small)
+                            .help("Generate a new 48 kHz instrumental track or remix your first song with Google Lyria 4 ($0.10 flat per song).")
                     }
                 }
                 .padding(10)

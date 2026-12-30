@@ -1,12 +1,12 @@
-// OpenRouter client for generating 16:9 Medium images with openai/gpt-image-2.5-sunburst and checking account credits.
+// OpenRouter client for generating 16:9 images with bytedance-seed/seedream-5-5 and checking account credits.
 import Foundation
 
 public enum OpenRouter {
-    public static let imageModel = "openai/gpt-image-2.5-sunburst"
+    public static let imageModel = "bytedance-seed/seedream-5-5"
     public static let aspectRatio = "16:9"
-    public static let quality = "medium"
+    public static let quality = "high"
 
-    /// Default estimated cost in USD for one 16:9 Medium image from `openai/gpt-image-2.5-sunburst` (~1,584 image output tokens @ $30/1M + ~100 text input tokens @ $5/1M ≈ $0.048).
+    /// Default estimated cost in USD for one 16:9 2K image from `bytedance-seed/seedream-5-5` ($0.02 base, $0.028 with reference image).
     public static let defaultEstimatedCostPerImage: Double = PictureQuality.high.estimate
 
     public struct CreditStatus: Sendable, Equatable {
@@ -124,14 +124,18 @@ public enum OpenRouter {
         req.setValue("https://github.com/drawsomerex/music-video-maker", forHTTPHeaderField: "HTTP-Referer")
         req.setValue("Music Video Maker", forHTTPHeaderField: "X-Title")
 
+        // Seedream 5.5 takes `resolution` (1K / 1.5K / 2K) and up to 10 `input_references`.
+        let res = enhance ? "2K" : (pictureQuality == .high ? "2K" : "1K")
         var payload: [String: Any] = [
             "model": imageModel,
             "prompt": StylePreset.withDetail(prompt),
             "aspect_ratio": aspectRatio,
-            "quality": enhance ? PictureQuality.enhanceLevel : pictureQuality.rawValue
+            "resolution": res
         ]
-        // the style guide picture: sent as a reference so the new picture matches its look (adds about half a cent)
-        if !referenceJPEGs.isEmpty { payload["input_references"] = referenceJPEGs.map { ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + $0.base64EncodedString()]] } }
+        // Reference pictures (style guide / cast sheet / previous scene) capped at Seedream 5.5's max of 10.
+        if !referenceJPEGs.isEmpty {
+            payload["input_references"] = referenceJPEGs.prefix(10).map { ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + $0.base64EncodedString()]] }
+        }
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
         let (data, resp) = try await OpenRouterRetry.data(for: req)
@@ -189,7 +193,7 @@ public enum OpenRouter {
                 let pTok = (usage["prompt_tokens"] as? NSNumber)?.doubleValue ?? 0
                 let cTok = (usage["completion_tokens"] as? NSNumber)?.doubleValue ?? 0
                 if pTok > 0 || cTok > 0 {
-                    // openai/gpt-image-2.5-sunburst endpoint pricing: $5/1M input text, $30/1M output image tokens
+                    // Fallback estimate if OpenRouter omits usage.cost (Seedream 5.5 is usually flat-billed $0.02 + $0.008/ref)
                     let computed = pTok * 0.000005 + cTok * 0.00003
                     if computed > 0 { reportedCost = computed }
                 }

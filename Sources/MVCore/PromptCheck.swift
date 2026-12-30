@@ -5,7 +5,7 @@ import Foundation
 
 public enum PromptCheck {
     public enum Kind { case picture, clip }
-    public static let model = "google/gemini-2.5-flash-lite"
+    public static let model = "meta/muse-ember-1.1"
 
     /// The checked prompt (or the original when the check can't be done).
     public static func fix(_ prompt: String, scene: String, kind: Kind, apiKey: String, rule: String? = nil) async -> String {

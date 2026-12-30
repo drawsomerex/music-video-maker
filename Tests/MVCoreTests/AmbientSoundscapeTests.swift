@@ -296,4 +296,19 @@ final class AmbientSoundscapeTests: XCTestCase {
         XCTAssertTrue(decodedLegacy.includeMusic)
         XCTAssertFalse(decodedLegacy.hasReplacementAudio)
     }
+
+    func testUpgradedModelDefaultsAndClipDurationSnapping() {
+        XCTAssertEqual(OpenRouter.imageModel, "bytedance-seed/seedream-5-5")
+        XCTAssertEqual(OpenRouterVideo.model, "tbc/mischief-2")
+        XCTAssertEqual(OpenRouterVideo.fallbackPricePerSecond, 0.02, accuracy: 0.0001)
+        XCTAssertEqual(Director.model, "meta/muse-ember-1.1")
+        XCTAssertEqual(PictureCheck.model, "meta/muse-ember-1.1")
+        XCTAssertEqual(PromptCheck.model, "meta/muse-ember-1.1")
+        XCTAssertEqual(Lyria.model, "google/lyria-4")
+        XCTAssertEqual(Lyria.pricePerSongUSD, 0.10, accuracy: 0.0001)
+        XCTAssertEqual(OpenRouterVideo.clipSeconds(forSectionSeconds: 3), 5)
+        XCTAssertEqual(OpenRouterVideo.clipSeconds(forSectionSeconds: 8), 10)
+        XCTAssertEqual(OpenRouterVideo.clipSeconds(forSectionSeconds: 14), 15)
+        XCTAssertEqual(OpenRouterVideo.clipSeconds(forSectionSeconds: 30), 15)
+    }
 }

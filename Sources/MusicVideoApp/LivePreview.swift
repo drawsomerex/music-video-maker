@@ -252,6 +252,7 @@ struct LivePreviewPane: View {
 /// Compact live export-option controls shared by both designs' Preview sheet: toggle title card, captions, mute song, or swap export audio live.
 struct PreviewExportBar: View {
     @EnvironmentObject var model: AppModel
+    @State private var showLyria = false
     var body: some View {
         if let p = model.plan {
             HStack(spacing: 12) {
@@ -279,9 +280,19 @@ struct PreviewExportBar: View {
                 Button(p.hasReplacementAudio ? "Change audio…" : "Use different audio…") { model.chooseReplacementAudio() }
                     .controlSize(.small)
                     .help("Pick a different MP3, WAV, or M4A to play in previews and export under these scenes.")
+                Button("Lyria 4…") { showLyria = true }
+                    .controlSize(.small)
+                    .help("Generate an instrumental or remix your current song with Google Lyria 4 ($0.10 flat per song).")
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+            .sheet(isPresented: $showLyria) {
+                let ref = model.workDir.flatMap { p.hasAudioFile ? Pipeline.audioURL(p, work: $0) : nil }
+                LyriaSheet(referenceAudioURL: ref, onSave: { url, name in
+                    model.applyReplacementAudio(from: url, displayName: "\(name).mp3")
+                }, actionLabel: "Use as Export Audio")
+                .environmentObject(model)
+            }
         }
     }
 }
