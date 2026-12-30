@@ -32,6 +32,9 @@ struct NewExportStage: View {
                 Button("Make the video anyway") { model.render() }
                 Button("Not yet", role: .cancel) {}
             } message: { Text("\(model.missing.count) of the pictures are blank. They get a plain background colour in the video.") }
+            .sheet(isPresented: $model.showFullPreview, onDismiss: { model.live.pause() }) {
+                PreviewSheet(title: plan?.title ?? "Video").environmentObject(model)
+            }
         }
     }
 
@@ -58,6 +61,11 @@ struct NewExportStage: View {
                 Text("made with the video").font(Classical.body(12)).foregroundStyle(Classical.neutral600)
             }
             if let p = plan {
+                HStack(spacing: 14) {
+                    check(p.showTitleCard) { model.setShowTitleCard(!p.showTitleCard) }
+                    Text("Opening title card").font(Classical.body(14, weight: .semibold))
+                    Text(p.showTitleCard ? "app draws a title card at the start" : "off by default — start straight into Scene 1 (make your own title card)").font(Classical.body(12)).foregroundStyle(Classical.neutral600)
+                }.help("Off by default so you can make your own title card. Turn on to show the app's auto-drawn title card at the start.")
                 if !p.lines.isEmpty {
                     HStack(spacing: 14) {
                         check(p.showCaptions) { model.setShowCaptions(!p.showCaptions) }
@@ -65,9 +73,31 @@ struct NewExportStage: View {
                         Text(p.showCaptions ? "shown along the bottom" : "hidden (clean picture only)").font(Classical.body(12)).foregroundStyle(Classical.neutral600)
                     }.help("Turn off to export this video without lyric captions or the dark bar at the bottom.")
                 }
+                if p.hasAudioFile && !p.hasReplacementAudio {
+                    HStack(spacing: 14) {
+                        check(p.includeMusic) { model.setIncludeMusic(!p.includeMusic) }
+                        Text("Include input song audio").font(Classical.body(14, weight: .semibold))
+                        Text(p.includeMusic ? "exports with the song used to make the scenes" : "muted — scenes stay timed to the song, exported without its audio").font(Classical.body(12)).foregroundStyle(Classical.neutral600)
+                    }.help("Uncheck to export a clean silent (or ambient-only) video so you can put different music under it, while keeping your song-driven scenes.")
+                }
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.triangle.2.circlepath.circle").foregroundStyle(p.hasReplacementAudio ? Classical.accent700 : Classical.neutral600).frame(width: 16)
+                    Text("Export & preview audio").font(Classical.body(14, weight: .semibold))
+                    if p.hasReplacementAudio {
+                        Text("Using “\(p.exportAudioName.isEmpty ? p.exportAudioFile : p.exportAudioName)”").font(Classical.body(12)).foregroundStyle(Classical.accent800).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Button("Clear") { model.clearReplacementAudio() }.buttonStyle(.classicalSmall)
+                        Button("Change…") { model.chooseReplacementAudio() }.buttonStyle(.classicalSmall)
+                    } else {
+                        Text(p.includeMusic && p.hasAudioFile ? "original input song (or swap in a different file)" : "no music track (silent or ambient only)").font(Classical.body(12)).foregroundStyle(Classical.neutral600)
+                        Spacer(minLength: 8)
+                        Button("Use different audio…") { model.chooseReplacementAudio() }.buttonStyle(.classicalSmall)
+                            .help("Choose a different MP3, WAV, or M4A to play in previews and export under these scenes.")
+                    }
+                }
                 AmbientSoundscapeRow(
                     mix: Binding(get: { model.plan?.ambient ?? AmbientMix() }, set: { model.setPlanAmbient($0) }),
-                    hasSongs: p.hasAudioFile,
+                    hasSongs: p.hasReplacementAudio || (p.includeMusic && p.hasAudioFile),
                     label: "Ambient soundscape"
                 )
             }
@@ -85,9 +115,15 @@ struct NewExportStage: View {
         VStack(alignment: .leading, spacing: 8) {
             ClassicalHeading(text: "Checks")
             let h = health
-            let songOK = !(h?.errors.contains { $0.contains("song file") } ?? false)
+            let songOK = !(h?.errors.contains { $0.contains("song file") || $0.contains("Replacement audio") } ?? false)
             let isInstrumental = (model.plan?.lines.isEmpty ?? false) || !(model.plan?.showCaptions ?? true)
-            line(songOK, songOK ? (model.plan?.hasAudioFile == true ? "Song and every picture found" : "Ambient / no-music mode ready") : (h?.errors.first ?? "Something is missing"))
+            let audioSummary: String = {
+                guard let p = model.plan else { return "Ready" }
+                if p.hasReplacementAudio { return "Replacement audio (“\(p.exportAudioName.isEmpty ? p.exportAudioFile : p.exportAudioName)”) and every picture found" }
+                if !p.includeMusic { return p.ambient?.isActive == true ? "Input song muted — exporting ambient soundscape only" : "Input song muted — exporting clean silent video" }
+                return p.hasAudioFile ? "Song and every picture found" : "Ambient / no-music mode ready"
+            }()
+            line(songOK, songOK ? audioSummary : (h?.errors.first ?? "Something is missing"))
             if isInstrumental {
                 line(true, "No captions (instrumental / ambient)")
             } else {
@@ -141,6 +177,9 @@ struct NewExportStage: View {
         CFooter {
             Text(running ? "Making your video… you can keep working." : "About 4 minutes on this Mac. You can keep working while it runs.").font(Classical.body(12)).foregroundStyle(Classical.neutral600)
         } right: {
+            Button { model.openFullPreview() } label: { HStack(spacing: 5) { Image(systemName: "play").font(.system(size: 10)); Text("Preview") } }
+                .buttonStyle(.classical).disabled(model.loadedCount == 0)
+                .help("Watch and listen to a live preview with your current caption, title card, mute, and replacement-audio settings.")
             Button { model.missing.isEmpty ? model.render() : (confirmMissing = true) } label: {
                 Text(model.autoRenderShorts && shortsCount > 0 ? "Make video & \(shortsCount) Short\(shortsCount == 1 ? "" : "s")" : "Make video")
             }.buttonStyle(.classicalPrimary).disabled(model.busy || running).keyboardShortcut(.return, modifiers: .command)

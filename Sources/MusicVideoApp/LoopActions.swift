@@ -55,6 +55,41 @@ extension AppModel {
     }
     func loopRemoveSong(_ id: String) { editLoop { p in LoopVideo.pinSongClips(&p); p.tracks.removeAll { $0.id == id } } }
 
+    func loopChooseReplacementAudio() {
+        guard let d = loopDir else { return }
+        let o = NSOpenPanel(); o.allowedContentTypes = [.audio]; o.message = "Choose a different audio file for previews and export"
+        guard o.runModal() == .OK, let src = o.url else { return }
+        let ext = src.pathExtension.isEmpty ? "mp3" : src.pathExtension.lowercased()
+        let name = "export-audio.\(ext)"
+        let dst = d.appendingPathComponent(name)
+        do {
+            if let old = loopProject?.exportAudioFile, !old.isEmpty, old != name {
+                try? FileManager.default.removeItem(at: d.appendingPathComponent(old))
+            }
+            if FileManager.default.fileExists(atPath: dst.path) { try FileManager.default.removeItem(at: dst) }
+            try FileManager.default.copyItem(at: src, to: dst)
+            editLoop { p in
+                p.exportAudioFile = name
+                p.exportAudioName = src.lastPathComponent
+                p.analysis.removeValue(forKey: name)
+            }
+        } catch {
+            errorMessage = "Could not copy replacement audio: \(error.localizedDescription)"
+        }
+    }
+
+    func loopClearReplacementAudio() {
+        guard let d = loopDir else { return }
+        if let old = loopProject?.exportAudioFile, !old.isEmpty {
+            try? FileManager.default.removeItem(at: d.appendingPathComponent(old))
+        }
+        editLoop { p in
+            p.analysis.removeValue(forKey: p.exportAudioFile)
+            p.exportAudioFile = ""
+            p.exportAudioName = ""
+        }
+    }
+
     /// Listens to every song not listened to yet, a song at a time, without holding up anything else on the screen.
     func loopListen() {
         guard let p = loopProject, let d = loopDir else { return }

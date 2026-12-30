@@ -268,13 +268,18 @@ public struct Plan: Codable {
     public var thumbText = ThumbnailText()       // what is written on the YouTube thumbnail
     public var thumbDesign: ThumbnailDesign? = nil   // how the YouTube thumbnail looks (nil = the app's own design)
     public var showCaptions: Bool = true         // false hides lyric captions and their bottom scrim (e.g. instrumental / ambient videos)
+    public var showTitleCard: Bool = true        // false skips the app's auto-drawn opening title card (new projects default to false so you can make your own)
+    public var includeMusic: Bool = true         // false mutes the input song on export & preview while keeping it for scene timing
+    public var exportAudioFile: String = ""      // optional replacement audio file inside the project folder for preview & export
+    public var exportAudioName: String = ""      // original display filename of the replacement export audio
     public var ambient: AmbientMix? = nil        // optional ambient nature/noise soundscape (standalone when no song, or blended under the song)
     public var hasAudioFile: Bool { !audioFile.isEmpty || !audioPath.isEmpty }
+    public var hasReplacementAudio: Bool { !exportAudioFile.isEmpty }
     public static let defaultCaptionShift = -0.06
 
     enum CodingKeys: String, CodingKey {
         case title, subject, audioPath, audioFile, songDuration, lines, intro, sections, description, style, introDuration, audioOffset, alignmentCoverage, projectID, shorts, timing, captionY
-        case totalGenerationCostUSD, imagesGeneratedCount, lastImageCostUSD, captionShift, captionCheck, partStarts, setting, partsFromVerses, pictureBoundaries, sourceLyrics, styleGuideSection, subjectPicture, subjectKind, source, nextFocus, weather, timeOfDay, shot, sourceNote, sourceNoteFocus, treatment, cast, castSheet, pictureQuality, sharpenClips, brightness, totalVideoCostUSD, songNotes, thumbText, thumbDesign, showCaptions, ambient
+        case totalGenerationCostUSD, imagesGeneratedCount, lastImageCostUSD, captionShift, captionCheck, partStarts, setting, partsFromVerses, pictureBoundaries, sourceLyrics, styleGuideSection, subjectPicture, subjectKind, source, nextFocus, weather, timeOfDay, shot, sourceNote, sourceNoteFocus, treatment, cast, castSheet, pictureQuality, sharpenClips, brightness, totalVideoCostUSD, songNotes, thumbText, thumbDesign, showCaptions, showTitleCard, includeMusic, exportAudioFile, exportAudioName, ambient
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -324,6 +329,10 @@ public struct Plan: Codable {
         thumbText = try c.decodeIfPresent(ThumbnailText.self, forKey: .thumbText) ?? ThumbnailText()
         thumbDesign = try c.decodeIfPresent(ThumbnailDesign.self, forKey: .thumbDesign)
         showCaptions = try c.decodeIfPresent(Bool.self, forKey: .showCaptions) ?? true
+        showTitleCard = try c.decodeIfPresent(Bool.self, forKey: .showTitleCard) ?? true
+        includeMusic = try c.decodeIfPresent(Bool.self, forKey: .includeMusic) ?? true
+        exportAudioFile = try c.decodeIfPresent(String.self, forKey: .exportAudioFile) ?? ""
+        exportAudioName = try c.decodeIfPresent(String.self, forKey: .exportAudioName) ?? ""
         ambient = try c.decodeIfPresent(AmbientMix.self, forKey: .ambient)
     }
     public init(title: String, subject: String, audioPath: String, audioFile: String, songDuration: Double, lines: [LyricLine], intro: PhotoSection, sections: [PhotoSection],

@@ -41,6 +41,18 @@ public enum Pipeline {
         return URL(fileURLWithPath: plan.audioPath)
     }
 
+    /// The music track actually used for live previews, full export, and Shorts:
+    /// replacement audio if set, otherwise the input song when `includeMusic` is on, otherwise nil (silent / ambient-only).
+    public static func exportAudioURL(_ plan: Plan, work: URL) -> URL? {
+        if !plan.exportAudioFile.isEmpty {
+            let rep = work.appendingPathComponent(plan.exportAudioFile)
+            if FileManager.default.fileExists(atPath: rep.path) { return rep }
+        }
+        guard plan.includeMusic, plan.hasAudioFile else { return nil }
+        let orig = audioURL(plan, work: work)
+        return FileManager.default.fileExists(atPath: orig.path) ? orig : nil
+    }
+
     /// True if `folder` is a project (has a save file).
     public static func isProject(_ folder: URL) -> Bool {
         FileManager.default.fileExists(atPath: folder.appendingPathComponent(projectFileName).path) || FileManager.default.fileExists(atPath: folder.appendingPathComponent("plan.json").path)
@@ -172,7 +184,7 @@ public enum Pipeline {
 
     public static func plan(audioPath: String, title: String, subject: String, lyrics: String, work: URL, imageInterval: Double = 15,
                             preferredStyle: String = "", setting: String = "", notes: String = "", pictureBoundaries: [Double]? = nil, shorts: [ShortClip] = [],
-                            showCaptions: Bool = true, ambient: AmbientMix? = nil, customDuration: Double? = nil,
+                            showCaptions: Bool = true, showTitleCard: Bool = false, ambient: AmbientMix? = nil, customDuration: Double? = nil,
                             config: Config = .load(), progress: ProgressHandler? = nil) async throws -> Plan {
         let cleanLyrics = lyrics.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasAudio = !audioPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && FileManager.default.fileExists(atPath: audioPath)
@@ -249,6 +261,7 @@ public enum Pipeline {
             plan.setting = settingNote
             plan.songNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
             plan.showCaptions = false
+            plan.showTitleCard = showTitleCard
             plan.ambient = ambient
             plan.sourceLyrics = lyrics
             plan.pictureBoundaries = pictureBoundaries
@@ -311,6 +324,7 @@ public enum Pipeline {
         plan.setting = settingNote
         plan.songNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         plan.showCaptions = showCaptions
+        plan.showTitleCard = showTitleCard
         plan.ambient = ambient
         progress?("Checking that the story flows from picture to picture", 0.98)
         await logicPass(plan: &plan, omlx: omlx)
@@ -709,7 +723,7 @@ public enum Pipeline {
     /// Section indices (−1 = title card) that still have no picture.
     public static func missing(_ plan: Plan) -> [Int] {
         var m: [Int] = []
-        if plan.intro.selectedCandidate?.fullFile == nil { m.append(-1) }
+        if plan.showTitleCard, plan.intro.selectedCandidate?.fullFile == nil { m.append(-1) }
         for (i, s) in plan.sections.enumerated() where s.selectedCandidate?.fullFile == nil { m.append(i) }
         return m
     }

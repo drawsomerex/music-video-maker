@@ -217,4 +217,83 @@ final class AmbientSoundscapeTests: XCTestCase {
         let rms = sqrt(chunk.reduce(0) { $0 + $1 * $1 } / Float(chunk.count))
         XCTAssertGreaterThan(rms, 0.01, "0-song LoopAudio.Mixer with AmbientMix must output sound")
     }
+
+    func testSongPlannedVideoExportsSilentTextlessNoTitleCardAndWithReplacementAudio() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mv-silent-rep-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Create a tiny solid still image for Scene 1 (intentionally leave intro blank!)
+        let imgPath = dir.appendingPathComponent("scene1.png")
+        let ctx = CGContext(data: nil, width: 320, height: 180, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 0.22, green: 0.28, blue: 0.45, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 180))
+        try NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!.write(to: imgPath)
+
+        // Create an input song WAV (5s) and a different replacement MP3 (6s)
+        let origMix = AmbientMix.fromPreset(AmbientCatalog.presets[0])
+        let origSong = dir.appendingPathComponent("audio.wav")
+        try AmbientRenderer.exportAudio(mix: origMix, seconds: 5, format: .wav, ending: .fadeOut, to: origSong)
+        var repMix = AmbientMix()
+        repMix.levels["dsp_drone"] = 70
+        let repAudio = dir.appendingPathComponent("export-audio.mp3")
+        try AmbientRenderer.exportAudio(mix: repMix, seconds: 6, format: .mp3, ending: .fadeOut, to: repAudio)
+
+        var cand = ImageCandidate(id: "local:1", provider: "local", thumbURL: "", fullURL: "", pageURL: "", width: 320, height: 180, credit: "", query: "", rank: 0)
+        cand.fullFile = "scene1.png"
+        let blankIntro = PhotoSection(id: -1, start: 0, end: 4.0, lineIDs: [], queries: [], candidates: [], selected: -1, seed: 1)
+        let sec = PhotoSection(id: 0, start: 0, end: 3.0, lineIDs: [0], queries: [], candidates: [cand], selected: 0, seed: 2)
+        let line = LyricLine(id: 0, text: "Sample lyric line", words: [TimedWord(text: "Sample", start: 0.2, end: 1.0)])
+
+        var plan = Plan(title: "Guide Song", subject: "Subtitle", audioPath: origSong.path, audioFile: "audio.wav",
+                        songDuration: 3.0, lines: [line], intro: blankIntro, sections: [sec],
+                        description: "", style: "", introDuration: 4.0, audioOffset: 4.0, alignmentCoverage: 1)
+        plan.showTitleCard = false
+        plan.showCaptions = false
+        plan.includeMusic = false
+
+        // 1. Skipped title card is NOT counted as missing & passes ExportHealth
+        XCTAssertTrue(Pipeline.missing(plan).isEmpty, "Blank intro must not count as missing when showTitleCard is false")
+        XCTAssertNil(Pipeline.exportAudioURL(plan, work: dir))
+        let health = ExportHealth.music(plan, work: dir, height: 180)
+        XCTAssertTrue(health.errors.isEmpty, "Muted song-planned video should pass ExportHealth: \(health.errors)")
+
+        // 2. Render clean silent textless MP4 (1 video track, 0 audio tracks, exact 3.0s without 4s title pre-roll)
+        let silentOut = dir.appendingPathComponent("silent.mp4")
+        var settings = VideoSettings(height: 180); settings.width = 320; settings.fps = 15
+        try await VideoRenderer.render(plan: plan, work: dir, output: silentOut, settings: settings)
+
+        let silentAsset = AVURLAsset(url: silentOut)
+        let vTracks = try await silentAsset.loadTracks(withMediaType: .video)
+        let aTracks = try await silentAsset.loadTracks(withMediaType: .audio)
+        let vDur = CMTimeGetSeconds(try await silentAsset.load(.duration))
+        XCTAssertEqual(vTracks.count, 1)
+        XCTAssertEqual(aTracks.count, 0, "Silent export with no ambient soundscape should omit the audio track")
+        XCTAssertEqual(vDur, 3.0, accuracy: 0.2, "Skipping title card must omit intro audioOffset pre-roll")
+
+        // 3. Swap in replacement MP3 audio and verify rendered MP4 includes replacement audio trimmed to 3.0s
+        plan.exportAudioFile = "export-audio.mp3"
+        plan.exportAudioName = "Different Music.mp3"
+        XCTAssertEqual(Pipeline.exportAudioURL(plan, work: dir)?.lastPathComponent, "export-audio.mp3")
+        let repOut = dir.appendingPathComponent("replaced.mp4")
+        try await VideoRenderer.render(plan: plan, work: dir, output: repOut, settings: settings)
+        let lens = await VideoRenderer.lengths(of: repOut)
+        XCTAssertNotNil(lens, "Replacement-audio MP4 must contain both video and audio tracks")
+        if let lens {
+            XCTAssertEqual(lens.video, 3.0, accuracy: 0.2)
+            XCTAssertEqual(lens.audio, 3.0, accuracy: 0.2)
+        }
+
+        // 4. Backward compatibility: legacy JSON missing new keys decodes cleanly
+        var legacyDict = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(plan)) as? [String: Any])
+        legacyDict.removeValue(forKey: "showTitleCard")
+        legacyDict.removeValue(forKey: "includeMusic")
+        legacyDict.removeValue(forKey: "exportAudioFile")
+        legacyDict.removeValue(forKey: "exportAudioName")
+        let decodedLegacy = try JSONDecoder().decode(Plan.self, from: JSONSerialization.data(withJSONObject: legacyDict))
+        XCTAssertTrue(decodedLegacy.showTitleCard, "Older saved projects must keep their opening title card by default")
+        XCTAssertTrue(decodedLegacy.includeMusic)
+        XCTAssertFalse(decodedLegacy.hasReplacementAudio)
+    }
 }

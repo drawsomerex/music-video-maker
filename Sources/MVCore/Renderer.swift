@@ -38,7 +38,7 @@ public final class FrameComposer: @unchecked Sendable {
         W = settings.width; H = settings.height
         var plan = short.map { FrameComposer.clip(fullPlan, to: $0) } ?? fullPlan
         plan.sections = TimelineEditor.renderSections(plan.sections)
-        hasIntro = short == nil
+        hasIntro = short == nil && fullPlan.showTitleCard
         dyn = short?.dynamic ?? false
         style = ShortStyle.make(seed: short?.styleSeed ?? 1, clip: short)
         self.beats = beats
@@ -47,7 +47,7 @@ public final class FrameComposer: @unchecked Sendable {
         D = dyn ? (style.calm ? 0.65 : 0.40) : 1.1
         fadeIn = short == nil ? 0.6 : (dyn ? 0 : 0.25)
         fadeOut = short == nil ? 1.5 : (loop && dyn ? 0 : (short?.fadeOut ?? (whole && !loop ? 1.5 : (dyn ? 0.4 : 0.5))))
-        let off = plan.audioOffset
+        let off = hasIntro ? plan.audioOffset : 0
         var b: [Double] = hasIntro ? [0, plan.introDuration] : [0]
         for (i, s) in plan.sections.enumerated() where i > 0 { b.append(s.start + off) }
         totalDuration = plan.songDuration + off
@@ -321,12 +321,24 @@ public enum VideoRenderer {
         ])
         writer.add(vIn)
 
-        // Audio: song-only composition (fast existing path), or ambient soundscape / no-music PCM mixer.
-        let useAmbientOrNoMusic = !plan.hasAudioFile || (plan.ambient?.isActive ?? false)
-        let aIn = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 256_000])
-        aIn.expectsMediaDataInRealTime = false
-        writer.add(aIn)
+        // Audio:
+        // - Silent / no-music export (no effective audio file and no ambient soundscape) omits the audio track completely.
+        // - Original song only (no replacement, no ambient) uses the fast AVMutableComposition path.
+        // - Replacement audio, muted song + ambient, or song + ambient uses the 48 kHz stereo PCM mixer.
+        let effAudioURL = Pipeline.exportAudioURL(plan, work: work)
+        let hasAmbient = plan.ambient?.isActive ?? false
+        let hasAnyAudio = effAudioURL != nil || hasAmbient
+        let effOffset = (short == nil && plan.showTitleCard) ? plan.audioOffset : 0
+        let useFastOriginalSongOnly = (effAudioURL != nil && !plan.hasReplacementAudio && !hasAmbient)
+
+        var aIn: AVAssetWriterInput? = nil
+        if hasAnyAudio {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 256_000])
+            input.expectsMediaDataInRealTime = false
+            writer.add(input)
+            aIn = input
+        }
 
         var reader: AVAssetReader? = nil
         var aOut: AVAssetReaderAudioMixOutput? = nil
@@ -335,11 +347,11 @@ public enum VideoRenderer {
         var pcmTotalFrames = Int((composer.totalDuration * 48000).rounded())
         var pcmFadeInFrames = 0
         var pcmFadeOutFrames = Int(1.5 * 48000)
-        let ambientRenderer: AmbientRenderer? = (plan.ambient?.isActive == true) ? AmbientRenderer(mix: plan.ambient!, seed: LoopVideo.stableSeed(plan.projectID)) : nil
-        let musicScale: Float = (plan.ambient?.isActive == true) ? Float(plan.ambient!.musicVolume) : 1.0
+        let ambientRenderer: AmbientRenderer? = hasAmbient ? AmbientRenderer(mix: plan.ambient!, seed: LoopVideo.stableSeed(plan.projectID)) : nil
+        let musicScale: Float = hasAmbient ? Float(plan.ambient!.musicVolume) : 1.0
 
-        if !useAmbientOrNoMusic {
-            let audioAsset = AVURLAsset(url: Pipeline.audioURL(plan, work: work))
+        if hasAnyAudio && useFastOriginalSongOnly, let songURL = effAudioURL {
+            let audioAsset = AVURLAsset(url: songURL)
             guard let srcTrack = try await audioAsset.loadTracks(withMediaType: .audio).first else { throw MVError("No audio track in file") }
             let srcDur = try await audioAsset.load(.duration)
             let composition = AVMutableComposition()
@@ -351,8 +363,8 @@ public enum VideoRenderer {
                 try cTrack.insertTimeRange(CMTimeRange(start: CMTime(seconds: s, preferredTimescale: ts), duration: CMTime(seconds: e - s, preferredTimescale: ts)), of: srcTrack, at: .zero)
                 audioLen = e - s
             } else {
-                try cTrack.insertTimeRange(CMTimeRange(start: .zero, duration: srcDur), of: srcTrack, at: CMTime(seconds: plan.audioOffset, preferredTimescale: ts))
-                audioLen = plan.audioOffset + CMTimeGetSeconds(srcDur)
+                try cTrack.insertTimeRange(CMTimeRange(start: .zero, duration: srcDur), of: srcTrack, at: CMTime(seconds: effOffset, preferredTimescale: ts))
+                audioLen = effOffset + CMTimeGetSeconds(srcDur)
             }
             let params = AVMutableAudioMixInputParameters(track: cTrack)
             let fadeLen = short == nil ? 1.5 : ((short!.dynamic && short!.loop) ? 0.12 : (short!.fadeOut ?? ((short!.isWhole(of: plan.songDuration) && !short!.loop) ? 1.5 : 0.5)))
@@ -367,20 +379,25 @@ public enum VideoRenderer {
             r.add(ao)
             guard r.startReading() else { throw MVError("Audio reader failed: \(r.error?.localizedDescription ?? "?")") }
             reader = r; aOut = ao
-        } else {
+        } else if hasAnyAudio {
             let fadeLen = short == nil ? 1.5 : ((short!.dynamic && short!.loop) ? 0.12 : (short!.fadeOut ?? 0.5))
             pcmFadeInFrames = short.map { Int(($0.dynamic ? 1.8 : 0.15) * 48000) } ?? 0
             pcmFadeOutFrames = Int(fadeLen * 48000)
-            if plan.hasAudioFile {
-                let u = Pipeline.audioURL(plan, work: work)
+            if let u = effAudioURL {
                 if let c = short {
-                    pcmSong = (try? LoopAudio.decode(u, from: max(0, c.start), to: c.end)) ?? []
+                    let assetDur = CMTimeGetSeconds((try? await AVURLAsset(url: u).load(.duration)) ?? .zero)
+                    if plan.hasReplacementAudio && assetDur.isFinite && assetDur > 0.5 && c.start >= assetDur - 0.5 {
+                        let wrapped = c.start.truncatingRemainder(dividingBy: assetDur)
+                        pcmSong = (try? LoopAudio.decode(u, from: wrapped, to: min(assetDur, wrapped + c.duration))) ?? []
+                    } else {
+                        pcmSong = (try? LoopAudio.decode(u, from: max(0, c.start), to: c.end)) ?? []
+                    }
                     pcmOffsetFrames = 0
                 } else {
-                    pcmSong = (try? LoopAudio.decode(u)) ?? []
-                    pcmOffsetFrames = Int((plan.audioOffset * 48000).rounded())
+                    pcmSong = (try? LoopAudio.decode(u, from: 0, to: plan.hasReplacementAudio ? composer.totalDuration : nil)) ?? []
+                    pcmOffsetFrames = plan.hasReplacementAudio ? 0 : Int((effOffset * 48000).rounded())
                 }
-                if short == nil, pcmSong.count > 0 {
+                if short == nil && !plan.hasReplacementAudio && pcmSong.count > 0 {
                     pcmTotalFrames = max(pcmTotalFrames, pcmOffsetFrames + pcmSong.count / 2)
                 }
             }
@@ -397,7 +414,8 @@ public enum VideoRenderer {
         let startTime = Date()
         let vq = DispatchQueue(label: "mv.video"), aq = DispatchQueue(label: "mv.audio")
         let group = DispatchGroup()
-        group.enter(); group.enter()
+        group.enter()
+        if aIn != nil { group.enter() }
         nonisolated(unsafe) var next = 0
         nonisolated(unsafe) var pendingQueue: [(Int, CVPixelBuffer)] = []
         nonisolated(unsafe) var vDone = false, aDone = false, cancelled = false
@@ -463,6 +481,7 @@ public enum VideoRenderer {
         nonisolated(unsafe) var pcmCursor = 0
         nonisolated(unsafe) var pcmChunk = [Float](repeating: 0, count: 4800 * 2)
 
+        if let aIn {
         aIn.requestMediaDataWhenReady(on: aq) {
             guard !aDone else { return }
             while aIn.isReadyForMoreMediaData {
@@ -508,6 +527,7 @@ public enum VideoRenderer {
                     pcmCursor += n
                 }
             }
+        }
         }
         await withTaskCancellationHandler {
             await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in group.notify(queue: .global()) { c.resume() } }

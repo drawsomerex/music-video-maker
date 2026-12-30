@@ -30,6 +30,7 @@ final class LivePreview: ObservableObject {
     private var busy = false
     private var pending: Double?
     private var audioStart = 0.0
+    private var wrapAudio = false
     private var fadeIn = false
     private let queue = DispatchQueue(label: "mv.live", qos: .userInitiated)
     @Published private(set) var vertical = true
@@ -47,9 +48,10 @@ final class LivePreview: ObservableObject {
             for k in s.clips.indices { s.clips[k].costUSD = 0; s.clips[k].warning = nil; s.clips[k].prompt = "" }
         }
         calm(&quiet.intro); for i in quiet.sections.indices { calm(&quiet.sections[i]) }
+        let effAudio = Pipeline.exportAudioURL(plan, work: work)
         var bytes = (try? encoder.encode(quiet)) ?? Data()
         bytes.append((try? encoder.encode(clip)) ?? Data())
-        bytes.append(Data((work.path + Transcriber.fileStamp(audio.path)).utf8))
+        bytes.append(Data((work.path + (effAudio.map { Transcriber.fileStamp($0.path) } ?? "silent")).utf8))
         for section in [plan.intro] + plan.sections {
             if let c = section.selectedCandidate {
                 for file in [c.fullFile, c.videoFile].compactMap({ $0 }) { bytes.append(Data(Transcriber.fileStamp(work.appendingPathComponent(file).path).utf8)) }
@@ -59,8 +61,10 @@ final class LivePreview: ObservableObject {
         let request = UUID(); loadID = request
         defer { if loadID == request { preparing = false } }
         vertical = clip != nil
-        duration = clip.map(\.duration) ?? (plan.songDuration + plan.audioOffset)
-        audioStart = clip?.start ?? -plan.audioOffset
+        let effOffset = (clip == nil && plan.showTitleCard) ? plan.audioOffset : 0
+        duration = clip.map(\.duration) ?? (plan.songDuration + effOffset)
+        audioStart = clip?.start ?? (plan.hasReplacementAudio ? 0 : -effOffset)
+        wrapAudio = plan.hasReplacementAudio && clip != nil
         fadeIn = clip?.dynamic ?? false
         if sig == key, composer != nil { return }
         pause()
@@ -71,9 +75,9 @@ final class LivePreview: ObservableObject {
             var s = clip != nil ? VideoSettings(height: 960) : VideoSettings(height: 540)
             if clip != nil { s.width = 540 }
             var beats: [Double] = []
-            if let c = clip, c.dynamic, plan.hasAudioFile {
+            if let c = clip, c.dynamic, let beatURL = effAudio ?? (plan.hasAudioFile ? audio : nil) {
                 let st = ShortStyle.make(seed: c.styleSeed, clip: c)
-                if st.pulse > 0 || !st.calm { beats = await BeatDetector.beats(audioPath: audio.path, start: c.start, end: c.end, work: work) }
+                if st.pulse > 0 || !st.calm { beats = await BeatDetector.beats(audioPath: beatURL.path, start: c.start, end: c.end, work: work) }
             }
             await MainActor.run { if owner.loadID == request { owner.preparingPhase = "Composing lyric & scene layers…"; owner.preparingProgress = 0.6 } }
             let comp = FrameComposer(plan: plan, work: work, settings: s, short: clip, beats: beats)
@@ -91,7 +95,7 @@ final class LivePreview: ObservableObject {
         } else {
             ambientPlayer?.stop(); ambientPlayer = nil
         }
-        if plan.hasAudioFile, let p = try? AVAudioPlayer(contentsOf: audio) {
+        if let u = effAudio, let p = try? AVAudioPlayer(contentsOf: u) {
             player = p; p.prepareToPlay()
         } else {
             player = nil
@@ -143,11 +147,16 @@ final class LivePreview: ObservableObject {
         if time >= duration - 0.05 { time = 0 }
         let songVol = Float(ambientMix?.musicVolume ?? 1.0)
         if let p = player {
-            let audioTime = audioStart + time
-            p.currentTime = max(0, audioTime)
-            p.volume = fadeIn && time < 0.1 ? 0 : songVol
-            if audioTime < 0 { p.play(atTime: p.deviceCurrentTime - audioTime) } else { p.play() }
-            if fadeIn && time < 0.1 { p.setVolume(songVol, fadeDuration: 1.8) }
+            var audioTime = audioStart + time
+            if wrapAudio && p.duration > 0.5 && audioTime >= p.duration {
+                audioTime = audioTime.truncatingRemainder(dividingBy: p.duration)
+            }
+            if audioTime < p.duration {
+                p.currentTime = max(0, audioTime)
+                p.volume = fadeIn && time < 0.1 ? 0 : songVol
+                if audioTime < 0 { p.play(atTime: p.deviceCurrentTime - audioTime) } else { p.play() }
+                if fadeIn && time < 0.1 { p.setVolume(songVol, fadeDuration: 1.8) }
+            }
         }
         if let ap = ambientPlayer { try? ap.start() }
         clockAnchor = Date(); clockStart = time; playing = true
@@ -237,5 +246,42 @@ struct LivePreviewPane: View {
                 Color.red.opacity(0.18).frame(height: size.height * 0.08).position(x: size.width / 2, y: size.height * 0.04)
             }
         }.allowsHitTesting(false)
+    }
+}
+
+/// Compact live export-option controls shared by both designs' Preview sheet: toggle title card, captions, mute song, or swap export audio live.
+struct PreviewExportBar: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        if let p = model.plan {
+            HStack(spacing: 12) {
+                Toggle("Opening title card", isOn: Binding(get: { p.showTitleCard }, set: { model.setShowTitleCard($0) }))
+                    .toggleStyle(.checkbox).controlSize(.small)
+                    .help("Off by default so you can make your own title card. Turn on to include the app's auto-drawn title card at the start.")
+                if !p.lines.isEmpty {
+                    Toggle("Captions", isOn: Binding(get: { p.showCaptions }, set: { model.setShowCaptions($0) }))
+                        .toggleStyle(.checkbox).controlSize(.small)
+                        .help("Show or hide lyric captions and the dark bar at the bottom.")
+                }
+                if p.hasAudioFile && !p.hasReplacementAudio {
+                    Toggle("Song audio", isOn: Binding(get: { p.includeMusic }, set: { model.setIncludeMusic($0) }))
+                        .toggleStyle(.checkbox).controlSize(.small)
+                        .help("Uncheck to preview and export without the input song's audio (silent or ambient-only) while keeping your scenes.")
+                }
+                Spacer(minLength: 4)
+                if p.hasReplacementAudio {
+                    Label(p.exportAudioName.isEmpty ? p.exportAudioFile : p.exportAudioName, systemImage: "music.note")
+                        .font(.caption).lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                    Button("Clear") { model.clearReplacementAudio() }.controlSize(.small)
+                        .help("Remove the replacement audio file.")
+                }
+                Button(p.hasReplacementAudio ? "Change audio…" : "Use different audio…") { model.chooseReplacementAudio() }
+                    .controlSize(.small)
+                    .help("Pick a different MP3, WAV, or M4A to play in previews and export under these scenes.")
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        }
     }
 }

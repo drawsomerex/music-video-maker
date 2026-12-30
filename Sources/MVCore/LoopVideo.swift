@@ -182,6 +182,10 @@ public struct LoopProject: Codable, Equatable {
     public var thumbText = ThumbnailText()       // what is written on the YouTube thumbnail
     public var thumbDesign: ThumbnailDesign? = nil   // how the YouTube thumbnail looks (nil = the app's own design)
     public var ambient: AmbientMix? = nil        // optional ambient nature/noise soundscape (standalone with 0 songs, or blended under songs)
+    public var includeMusic = true               // false mutes the input songs on export & preview while keeping them for scene timing/duration
+    public var exportAudioFile = ""              // optional replacement audio file inside the loop folder for export & previews
+    public var exportAudioName = ""              // original display filename of the replacement audio
+    public var hasReplacementAudio: Bool { !exportAudioFile.isEmpty }
     public var clipWarning: String?             // what the check found in the clip in use (a mirror flip or a cut), if anything
     public var loopScores: [String: Double] = [:]   // for each clip, how closely the loop's end matches its start (1 = as close as two neighbouring frames)
     public var loopDrift: [String: Double] = [:]    // for each clip, the share of the picture that drifts one way and so gets the slow dissolve (0…1)
@@ -189,7 +193,7 @@ public struct LoopProject: Codable, Equatable {
     public init() {}
     public var shownTitle: String { screenTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? title : screenTitle }
 
-    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, stillClouds, cameraShots }
+    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, includeMusic, exportAudioFile, exportAudioName, stillClouds, cameraShots }
     public init(from d: Decoder) throws {                          // every field has a default, so older loop projects always open
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -253,6 +257,9 @@ public struct LoopProject: Codable, Equatable {
         thumbText = try c.decodeIfPresent(ThumbnailText.self, forKey: .thumbText) ?? ThumbnailText()
         thumbDesign = try c.decodeIfPresent(ThumbnailDesign.self, forKey: .thumbDesign)
         ambient = try c.decodeIfPresent(AmbientMix.self, forKey: .ambient)
+        includeMusic = try c.decodeIfPresent(Bool.self, forKey: .includeMusic) ?? true
+        exportAudioFile = try c.decodeIfPresent(String.self, forKey: .exportAudioFile) ?? ""
+        exportAudioName = try c.decodeIfPresent(String.self, forKey: .exportAudioName) ?? ""
         if try c.decodeIfPresent(Bool.self, forKey: .scenesV2) != true {      // once, for a project from before 2.0.5
             if wasBoth { sceneChange = tracks.count > 1 ? .songs : .time }
             if let shown = clip, !sceneClips.isEmpty, !sceneClips.contains(shown) { sceneClips.insert(shown, at: 0) }     // it always played, so it stays in the list
@@ -1243,6 +1250,30 @@ public enum LoopVideo {
         return out
     }
 
+    /// Builds the audio mixer for previews and full renders: replacement audio if set, else input songs when `includeMusic` is on,
+    /// else ambient-only if active, or nil for a clean video-only silent export.
+    static func exportAudioMixer(_ p: LoopProject, plan: LoopAudio.Plan, dir: URL) -> LoopAudio.Mixer? {
+        if p.hasReplacementAudio {
+            let repURL = dir.appendingPathComponent(p.exportAudioFile)
+            if FileManager.default.fileExists(atPath: repURL.path) {
+                let dur = max(1, CMTimeGetSeconds(AVURLAsset(url: repURL).duration))
+                var a = p.analysis[p.exportAudioFile] ?? (try? LoopAudio.analyze(repURL)) ?? TrackAnalysis()
+                if a.length <= 0.1 { a.start = 0; a.end = dur }
+                let repPlan = LoopAudio.plan(analyses: [a], transition: p.transition ?? .crossfade, crossfade: p.crossfade, gap: p.gap,
+                                             evenVolume: false, shuffle: false, minimum: plan.total, seed: stableSeed(p.id), tail: 3, onePass: false)
+                return LoopAudio.Mixer(urls: [repURL], plan: repPlan, ambient: p.ambient, seed: stableSeed(p.id))
+            }
+        }
+        if p.includeMusic && !p.tracks.isEmpty {
+            return LoopAudio.Mixer(urls: p.tracks.map { dir.appendingPathComponent($0.file) }, plan: plan, ambient: p.ambient, seed: stableSeed(p.id))
+        }
+        if p.ambient?.isActive == true {
+            let emptyPlan = LoopAudio.Plan(plays: [], total: plan.total, songsEnd: plan.songsEnd)
+            return LoopAudio.Mixer(urls: [], plan: emptyPlan, ambient: p.ambient, seed: stableSeed(p.id))
+        }
+        return nil
+    }
+
     /// A short sample of the long video, with sound, exactly as it will be (scene, music, joins, title cards), small enough to make in seconds.
     /// `from` and `seconds` are in the long video's own time.
     public static func renderPreview(_ p0: LoopProject, dir: URL, output: URL, from: Double, seconds: Double, W: Int = 1280, H: Int = 720, progress: ((Double) -> Void)? = nil) async throws {
@@ -1259,25 +1290,30 @@ public enum LoopVideo {
                                                                          AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
                                                                          AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 5_000_000]])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: vIn, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H])
-        let aIn = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 160_000])
-        vIn.expectsMediaDataInRealTime = false; aIn.expectsMediaDataInRealTime = false
-        writer.add(vIn); writer.add(aIn)
+        let mixer = exportAudioMixer(p, plan: plan, dir: dir)
+        var aIn: AVAssetWriterInput? = nil
+        vIn.expectsMediaDataInRealTime = false
+        writer.add(vIn)
+        if mixer != nil {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 160_000])
+            input.expectsMediaDataInRealTime = false
+            writer.add(input)
+            aIn = input
+        }
         guard writer.startWriting() else { throw MVError("The preview could not be started.") }
         writer.startSession(atSourceTime: .zero)
-        // the sound for the whole sample first (it is short), then the pictures
-        let mixer = LoopAudio.Mixer(urls: p.tracks.map { dir.appendingPathComponent($0.file) }, plan: plan, ambient: p.ambient, seed: stableSeed(p.id))
         var asbd = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
                                                mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
         var afmt: CMAudioFormatDescription?
         CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &afmt)
-        let a0 = Int(start * 48000), aN = Int((end - start) * 48000)
+        let a0 = Int(start * 48000), aN = mixer != nil ? Int((end - start) * 48000) : 0
         var chunk = [Float](repeating: 0, count: 4800 * 2)
         let frames = Int(((end - start) * Double(fps)).rounded())
         var vi = 0, ai = 0
         while vi < frames || ai < aN {
             try Task.checkCancellation()
             var did = false
-            if ai < aN, aIn.isReadyForMoreMediaData, Double(ai) / 48000 <= Double(vi) / Double(fps) + 1 {
+            if let mixer, let aIn, ai < aN, aIn.isReadyForMoreMediaData, Double(ai) / 48000 <= Double(vi) / Double(fps) + 1 {
                 let n = min(4800, aN - ai)
                 try mixer.fill(&chunk, start: a0 + ai, count: n)
                 var block: CMBlockBuffer?
@@ -1386,14 +1422,21 @@ public enum LoopVideo {
             throw MVError("The video encoder changed its settings between the scenes. Please report this problem.")
         }
 
-        // writing: pieces where something is drawn on top, the encoded loop everywhere else, and the music made continuously
+        // writing: pieces where something is drawn on top, the encoded loop everywhere else, and the music/ambient (or silent video-only)
         try? FileManager.default.removeItem(at: output)
         let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = false
         let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: fmt)
-        let aIn = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: audioBitrate])
-        vIn.expectsMediaDataInRealTime = false; aIn.expectsMediaDataInRealTime = false
-        writer.add(vIn); writer.add(aIn)
+        vIn.expectsMediaDataInRealTime = false
+        writer.add(vIn)
+        let mixer = exportAudioMixer(p, plan: plan, dir: dir)
+        var aIn: AVAssetWriterInput? = nil
+        if mixer != nil {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: audioBitrate])
+            input.expectsMediaDataInRealTime = false
+            writer.add(input)
+            aIn = input
+        }
         guard writer.startWriting() else { throw MVError("The video file could not be started: \(writer.error?.localizedDescription ?? "unknown")") }
         writer.startSession(atSourceTime: .zero)
 
@@ -1401,10 +1444,10 @@ public enum LoopVideo {
                                                mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
         var afmt: CMAudioFormatDescription?
         CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &afmt)
-        let mixer = LoopAudio.Mixer(urls: p.tracks.map { dir.appendingPathComponent($0.file) }, plan: plan, ambient: p.ambient, seed: stableSeed(p.id))
-        let totalAudio = Int((Double(totalFrames) / Double(fps) * 48000).rounded())
+        let totalAudio = mixer != nil ? Int((Double(totalFrames) / Double(fps) * 48000).rounded()) : 0
         var chunk = [Float](repeating: 0, count: 4800 * 2)
         func audioBuffer(start: Int, count: Int) throws -> CMSampleBuffer? {
+            guard let mixer else { return nil }
             try mixer.fill(&chunk, start: start, count: count)
             var block: CMBlockBuffer?
             let bytes = count * 8
@@ -1434,17 +1477,17 @@ public enum LoopVideo {
             CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: src, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &copy)
             return copy
         }
-        var vi = 0, ai = 0, vDone = false, aDone = false
+        var vi = 0, ai = 0, vDone = false, aDone = (aIn == nil)
         let started = Date()
         while vi < totalFrames || ai < totalAudio {
             if vi >= totalFrames && !vDone { vIn.markAsFinished(); vDone = true }
-            if ai >= totalAudio && !aDone { aIn.markAsFinished(); aDone = true }
+            if ai >= totalAudio && !aDone { aIn?.markAsFinished(); aDone = true }
             if Task.isCancelled { writer.cancelWriting(); try? FileManager.default.removeItem(at: output); throw CancellationError() }
             let vt = Double(vi) / Double(fps), at = Double(ai) / 48000
             var did = false
             let wantVideo = vi < totalFrames && (ai >= totalAudio || vt <= at)
             if wantVideo, vIn.isReadyForMoreMediaData, let sb = try videoSample(vi) { vIn.append(sb); vi += 1; did = true }
-            else if ai < totalAudio, aIn.isReadyForMoreMediaData, (vi >= totalFrames || at < vt + 2), let sb = try audioBuffer(start: ai, count: min(4800, totalAudio - ai)) { aIn.append(sb); ai += min(4800, totalAudio - ai); did = true }
+            else if let aIn, ai < totalAudio, aIn.isReadyForMoreMediaData, (vi >= totalFrames || at < vt + 2), let sb = try audioBuffer(start: ai, count: min(4800, totalAudio - ai)) { aIn.append(sb); ai += min(4800, totalAudio - ai); did = true }
             else if vi < totalFrames, vIn.isReadyForMoreMediaData, vt < at + 2, let sb = try videoSample(vi) { vIn.append(sb); vi += 1; did = true }
             if writer.status == .failed { throw MVError("Writing the video failed: \(writer.error?.localizedDescription ?? "unknown")") }
             if !did { try await Task.sleep(nanoseconds: 1_000_000) }
@@ -1455,7 +1498,7 @@ public enum LoopVideo {
             }
         }
         if !vDone { vIn.markAsFinished() }
-        if !aDone { aIn.markAsFinished() }
+        if !aDone { aIn?.markAsFinished() }
         await writer.finishWriting()
         if writer.status != .completed { throw MVError("The video could not be finished: \(writer.error?.localizedDescription ?? "unknown")") }
         progress("Done", 1)

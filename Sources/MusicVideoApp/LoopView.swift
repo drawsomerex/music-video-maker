@@ -749,6 +749,29 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                 if part != .shorts {
                 if part == .all { lengthBlock }
                 scenesRow
+                VStack(alignment: .leading, spacing: 6) {
+                    if !p.tracks.isEmpty && !p.hasReplacementAudio {
+                        Toggle(isOn: bind(\.includeMusic)) {
+                            Text(p.includeMusic ? "Include input song audio" : "Input song audio muted (exporting without the input songs — silent or ambient only)")
+                                .font(.callout)
+                        }
+                        .help("Uncheck to keep your songs for scene timing and length, while exporting previews, the long video, and Shorts without those songs' audio.")
+                    }
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.triangle.2.circlepath.circle").foregroundStyle(p.hasReplacementAudio ? Color.accentColor : .secondary)
+                        Text(p.hasReplacementAudio ? "Export & preview audio: \(p.exportAudioName.isEmpty ? p.exportAudioFile : p.exportAudioName)" : "Use a different audio file for export & previews (optional)")
+                            .font(.callout).foregroundStyle(p.hasReplacementAudio ? .primary : .secondary).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 6)
+                        if p.hasReplacementAudio {
+                            Button("Clear") { model.loopClearReplacementAudio() }.controlSize(.small)
+                        }
+                        Button(p.hasReplacementAudio ? "Change…" : "Choose audio…") { model.loopChooseReplacementAudio() }.controlSize(.small)
+                            .help("Replaces the input songs in previews, the long video, and Shorts with another MP3, WAV, or M4A while keeping all your scenes and timing.")
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.03)))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
                 let need = LoopVideo.estimatedBytes(seconds: model.loopPlan?.total ?? p.hours * 3600) * (p.songVideos && p.tracks.count > 1 ? 2 : 1), out = model.loopOutputURL(p)
                 let free = LoopVideo.freeBytes(at: out.deletingLastPathComponent())
                 Text("1080p · about \(ByteCountFormatter.string(fromByteCount: need, countStyle: .file))" + (free.map { " · \(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)) free on this disk" } ?? "") + ". Saved as “\(out.lastPathComponent)”.")

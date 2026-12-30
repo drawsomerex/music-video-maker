@@ -9,10 +9,19 @@ public struct ExportHealth {
     public func requireReady() throws { if !errors.isEmpty { throw MVError(text) } }
     public static func music(_ plan: Plan, work: URL, height: Int = 1080, short: ShortClip? = nil) -> ExportHealth {
         var result = ExportHealth()
-        if plan.hasAudioFile && !FileManager.default.fileExists(atPath: Pipeline.audioURL(plan, work: work).path) { result.errors.append("The song file is missing. Restore it before exporting.") }
-        let media = short.map { FrameComposer.clip(plan, to: $0).sections } ?? ([plan.intro] + plan.sections)
+        if plan.hasReplacementAudio {
+            result.check(plan.exportAudioFile, work: work, label: "Replacement audio")
+        } else if plan.includeMusic && plan.hasAudioFile && !FileManager.default.fileExists(atPath: Pipeline.audioURL(plan, work: work).path) {
+            result.errors.append("The song file is missing. Restore it before exporting.")
+        }
+        let media: [PhotoSection]
+        if let short {
+            media = FrameComposer.clip(plan, to: short).sections
+        } else {
+            media = plan.showTitleCard ? ([plan.intro] + plan.sections) : plan.sections
+        }
         for (index, section) in TimelineEditor.renderSections(media).enumerated() {
-            let label = index == 0 ? "Title card" : "Picture \(index)"
+            let label = (short == nil && plan.showTitleCard && index == 0) ? "Title card" : "Picture \((short == nil && plan.showTitleCard) ? index : index + 1)"
             if section.useClips && !section.clips.isEmpty {
                 for clip in section.clips { result.check(clip.file, work: work, label: label) }
             } else if let candidate = section.selectedCandidate {
@@ -31,7 +40,11 @@ public struct ExportHealth {
     }
     public static func loop(_ plan: LoopProject, work: URL) -> ExportHealth {
         var result = ExportHealth()
-        for track in plan.tracks { result.check(track.file, work: work, label: "Song \(track.title)") }
+        if plan.hasReplacementAudio {
+            result.check(plan.exportAudioFile, work: work, label: "Replacement audio")
+        } else if plan.includeMusic {
+            for track in plan.tracks { result.check(track.file, work: work, label: "Song \(track.title)") }
+        }
         for clip in LoopVideo.usedClips(plan) { result.check(clip, work: work, label: "Loop scene") }
         if plan.clip == nil { result.errors.append("Make or add the loop clip first.") }
         if plan.pendingJob != nil || !LoopVideo.pendingLoopJobs(work).isEmpty { result.warnings.append("A paid clip is pending. This export uses the current scene list.") }

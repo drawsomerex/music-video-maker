@@ -77,9 +77,10 @@ struct PlanView: View {
             VStack(spacing: 12) {
                 HStack { Text("Preview — \(plan.title)").font(.headline); Spacer(); Button("Done") { model.showFullPreview = false }.keyboardShortcut(.defaultAction) }
                 LivePreviewPane(live: model.live, defaultCaption: 0.075) { v in model.setCaptionY(v, shortID: nil) }
-                CaptionTimingBar().environmentObject(model)
-                Text("This is exactly what the finished video will look like. Drag the words up or down to move them.").font(.callout).foregroundStyle(.secondary)
-            }.padding(20).frame(minWidth: 620, idealWidth: 800, minHeight: 460, idealHeight: 620)
+                PreviewExportBar().environmentObject(model)
+                if plan.showCaptions && !plan.lines.isEmpty { CaptionTimingBar().environmentObject(model) }
+                Text("This is exactly what the finished video will look and sound like.").font(.callout).foregroundStyle(.secondary)
+            }.padding(20).frame(minWidth: 660, idealWidth: 840, minHeight: 500, idealHeight: 660)
         }
         .onChange(of: model.requestRegenAll) { _, v in if v { confirmRegenAll = true; model.requestRegenAll = false } }
         .sheet(isPresented: $showDescriptionSheet) { DescriptionSheet().environmentObject(model) }
@@ -248,6 +249,17 @@ struct PlanView: View {
                 Button(plan.showCaptions ? "Hide lyric captions" : "Show lyric captions") { model.setShowCaptions(!plan.showCaptions) }
                     .help("Hides or shows the lyric captions and the dark bottom scrim.")
             }
+            Button(plan.showTitleCard ? "Skip opening title card (make your own)" : "Include opening title card") { model.setShowTitleCard(!plan.showTitleCard) }
+                .help("Off by default so you can make your own title card. Turn on to show the app's auto-drawn title card at the start.")
+            if plan.hasAudioFile && !plan.hasReplacementAudio {
+                Button(plan.includeMusic ? "Mute input song on export (no music)" : "Include input song on export") { model.setIncludeMusic(!plan.includeMusic) }
+                    .help("Keep the song to drive your scenes, but export without its audio so you can put different music under the video.")
+            }
+            Button(plan.hasReplacementAudio ? "Change replacement export audio…" : "Use different audio for export & preview…") { model.chooseReplacementAudio() }
+                .help("Pick a different MP3, WAV, or M4A to play in previews and export under these scenes.")
+            if plan.hasReplacementAudio {
+                Button("Remove replacement audio (\(plan.exportAudioName))") { model.clearReplacementAudio() }
+            }
             Button(model.hasOpenRouterKey ? "Picture maker key & credit…" : "Add picture maker key…") { model.showOpenRouterKeySheet = true }
             Divider()
             if plan.shorts.isEmpty { Button("Make Shorts automatically") { model.autoMakeShorts() } }
@@ -287,7 +299,7 @@ struct PlanView: View {
     // MARK: sidebar
     var sidebar: some View {
         List(selection: Binding(get: { model.selectedSection }, set: { model.selectedSection = $0 ?? -1 })) {
-            SlotRow(number: 0, title: "Title card", subtitle: plan.title, time: "", cand: plan.intro.selectedCandidate, work: model.workDir!, repeatNote: nil).tag(-1)
+            SlotRow(number: 0, title: "Title card", subtitle: plan.showTitleCard ? plan.title : "Skipped in video (make your own)", time: "", cand: plan.intro.selectedCandidate, work: model.workDir!, repeatNote: nil).tag(-1)
             ForEach(plan.sections.indices, id: \.self) { i in
                 let s = plan.sections[i]
                 SlotRow(number: i + 1, title: s.lineIDs.isEmpty ? (i == 0 ? "Music before the words" : (i == plan.sections.count - 1 ? "Music after the words" : "Music break")) : "Picture \(i + 1)", subtitle: s.lineIDs.first.flatMap { plan.lines.indices.contains($0) ? plan.lines[$0].text : nil } ?? "♪",
@@ -515,7 +527,7 @@ struct PlanView: View {
             }
             .controlSize(.large)
             .help("Choose the picture sharpness and whether YouTube Shorts are made too.")
-            .popover(isPresented: $showMakeOptions, arrowEdge: .top) { makeOptions.padding(18).frame(width: 330) }
+            .popover(isPresented: $showMakeOptions, arrowEdge: .top) { makeOptions.padding(18).frame(width: 380) }
             Button { model.missing.isEmpty ? model.render() : (confirmMissing = true) } label: {
                 Label("Make my video", systemImage: "film").font(.headline).padding(.horizontal, 6).padding(.vertical, 3).fixedSize()
             }
@@ -536,6 +548,43 @@ struct PlanView: View {
                     .help("1080p HD is right for YouTube. 4K is sharper but takes much longer and makes a bigger file.")
                 Text("1080p HD is right for YouTube.").font(.callout).foregroundStyle(.secondary)
             }
+            Toggle(isOn: Binding(get: { plan.showTitleCard }, set: { model.setShowTitleCard($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Opening title card").font(.subheadline.weight(.medium))
+                    Text(plan.showTitleCard ? "App draws a title card at the start of the video." : "Off by default — start straight into Scene 1 so you can make your own title card.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }.toggleStyle(.checkbox)
+            if !plan.lines.isEmpty {
+                Toggle(isOn: Binding(get: { plan.showCaptions }, set: { model.setShowCaptions($0) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Show lyric captions").font(.subheadline.weight(.medium))
+                        Text(plan.showCaptions ? "Lyrics shown along the bottom." : "Hidden — clean textless scenes.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.toggleStyle(.checkbox)
+            }
+            if plan.hasAudioFile && !plan.hasReplacementAudio {
+                Toggle(isOn: Binding(get: { plan.includeMusic }, set: { model.setIncludeMusic($0) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Include input song audio").font(.subheadline.weight(.medium))
+                        Text(plan.includeMusic ? "Exports with your input song." : "Muted — keeps your song-timed scenes with no song audio (silent, or ambient soundscape only).").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.toggleStyle(.checkbox)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Different export & preview audio").font(.subheadline.weight(.medium))
+                HStack(spacing: 8) {
+                    if plan.hasReplacementAudio {
+                        Text(plan.exportAudioName.isEmpty ? plan.exportAudioFile : plan.exportAudioName).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        Button("Clear") { model.clearReplacementAudio() }.controlSize(.small)
+                    } else {
+                        Text("Optional: swap in a different MP3, WAV, or M4A.").font(.caption).foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                    }
+                    Button(plan.hasReplacementAudio ? "Change…" : "Choose audio…") { model.chooseReplacementAudio() }.controlSize(.small)
+                }
+            }
+            Divider()
             Toggle(isOn: $model.autoRenderShorts) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Also make YouTube Shorts").font(.subheadline.weight(.medium))

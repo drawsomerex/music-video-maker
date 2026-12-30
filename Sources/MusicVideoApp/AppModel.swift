@@ -311,8 +311,8 @@ final class AppModel: ObservableObject {
     }
     var estimatedImages: Int { previewSections.map { $0.count + 1 } ?? (audioDuration > 0 ? max(2, Int((audioDuration / 30).rounded()) + 1) : 0) }
     var missing: [Int] { plan.map(Pipeline.missing) ?? [] }
-    var loadedCount: Int { plan.map { $0.sections.count + 1 - Pipeline.missing($0).count } ?? 0 }
-    var totalImages: Int { plan.map { $0.sections.count + 1 } ?? 0 }
+    var loadedCount: Int { plan.map { ($0.sections.count + ($0.showTitleCard ? 1 : 0)) - Pipeline.missing($0).count } ?? 0 }
+    var totalImages: Int { plan.map { $0.sections.count + ($0.showTitleCard ? 1 : 0) } ?? 0 }
 
     /// Folder that holds projects (chosen in Settings; default ~/Movies/Music Videos).
     var outputRoot: URL { config.projectsRoot }
@@ -711,6 +711,48 @@ final class AppModel: ObservableObject {
         guard var p = plan else { return }
         p.showCaptions = on; plan = p; persist()
         if let w = workDir { Task { await live.load(plan: p, work: w, clip: nil, audio: Pipeline.audioURL(p, work: w)) } }
+    }
+
+    func setShowTitleCard(_ on: Bool) {
+        guard var p = plan else { return }
+        p.showTitleCard = on; plan = p; persist()
+        if let w = workDir { Task { await live.load(plan: p, work: w, clip: nil, audio: Pipeline.audioURL(p, work: w)) } }
+    }
+
+    func setIncludeMusic(_ on: Bool) {
+        guard var p = plan else { return }
+        p.includeMusic = on; plan = p; persist()
+        if let w = workDir { Task { await live.load(plan: p, work: w, clip: nil, audio: Pipeline.audioURL(p, work: w)) } }
+    }
+
+    func chooseReplacementAudio() {
+        guard var p = plan, let w = workDir else { return }
+        let o = NSOpenPanel(); o.allowedContentTypes = [.audio]; o.message = "Choose a different audio file for previews and export"
+        guard o.runModal() == .OK, let src = o.url else { return }
+        let ext = src.pathExtension.isEmpty ? "mp3" : src.pathExtension.lowercased()
+        let name = "export-audio.\(ext)"
+        let dst = w.appendingPathComponent(name)
+        do {
+            if !p.exportAudioFile.isEmpty, p.exportAudioFile != name {
+                try? FileManager.default.removeItem(at: w.appendingPathComponent(p.exportAudioFile))
+            }
+            if FileManager.default.fileExists(atPath: dst.path) { try FileManager.default.removeItem(at: dst) }
+            try FileManager.default.copyItem(at: src, to: dst)
+            p.exportAudioFile = name
+            p.exportAudioName = src.lastPathComponent
+            plan = p; persist()
+            Task { await live.load(plan: p, work: w, clip: nil, audio: Pipeline.audioURL(p, work: w)) }
+        } catch {
+            errorMessage = "Could not copy replacement audio: \(error.localizedDescription)"
+        }
+    }
+
+    func clearReplacementAudio() {
+        guard var p = plan, let w = workDir else { return }
+        if !p.exportAudioFile.isEmpty { try? FileManager.default.removeItem(at: w.appendingPathComponent(p.exportAudioFile)) }
+        p.exportAudioFile = ""; p.exportAudioName = ""
+        plan = p; persist()
+        Task { await live.load(plan: p, work: w, clip: nil, audio: Pipeline.audioURL(p, work: w)) }
     }
 
     func setPlanAmbient(_ mix: AmbientMix) {
@@ -1231,7 +1273,8 @@ final class AppModel: ObservableObject {
                 await makeYouTubeFiles(plan: p, video: out)
                 outputURL = out; videoJob = nil
                 var ready = "Your video is ready" + (shortURLs.isEmpty ? "" : " (and \(shortURLs.count) Short\(shortURLs.count == 1 ? "" : "s"))")
-                if let l = await VideoRenderer.lengths(of: out), let warning = VideoRenderer.endCheck(video: l.video, audio: l.audio, expected: p.songDuration + p.introDuration) { ready += ". " + warning }
+                let expectedLen = p.songDuration + (p.showTitleCard ? p.audioOffset : 0)
+                if let l = await VideoRenderer.lengths(of: out), let warning = VideoRenderer.endCheck(video: l.video, audio: l.audio, expected: expectedLen) { ready += ". " + warning }
                 doneNote = DoneNote(text: ready, watch: true)
             } catch is CancellationError {
                 videoJob = nil
@@ -1619,9 +1662,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Preview of the full landscape video.
+    /// Preview of the full landscape video (works with original song, replacement audio, ambient-only, or muted/silent).
     func openFullPreview() {
-        guard let p = plan, let w = workDir, let audio = audioFileURL else { return }
+        guard let p = plan, let w = workDir else { return }
+        let audio = Pipeline.exportAudioURL(p, work: w) ?? Pipeline.audioURL(p, work: w)
         showFullPreview = true
         previewTask?.cancel()
         previewTask = Task { live.invalidate(); await live.load(plan: p, work: w, clip: nil, audio: audio); live.seek(min(live.time, 5)) }

@@ -111,9 +111,10 @@ struct PreviewSheet: View {
         VStack(spacing: 12) {
             HStack { Text("Preview — \(title)").font(.headline); Spacer(); Button("Done") { model.showFullPreview = false }.keyboardShortcut(.defaultAction) }
             LivePreviewPane(live: model.live, defaultCaption: 0.075) { v in model.setCaptionY(v, shortID: nil) }
-            CaptionTimingBar().environmentObject(model)
-            Text("This is exactly what the finished video will look like. Drag the words up or down to move them.").font(.callout).foregroundStyle(.secondary)
-        }.padding(20).frame(minWidth: 620, idealWidth: 800, minHeight: 460, idealHeight: 620)
+            PreviewExportBar().environmentObject(model)
+            if let p = model.plan, p.showCaptions && !p.lines.isEmpty { CaptionTimingBar().environmentObject(model) }
+            Text("This is exactly what the finished video will look and sound like.").font(.callout).foregroundStyle(.secondary)
+        }.padding(20).frame(minWidth: 660, idealWidth: 840, minHeight: 500, idealHeight: 660)
     }
 }
 
