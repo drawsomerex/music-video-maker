@@ -331,6 +331,12 @@ struct ExtrasSection: View {
             if let id = model.selection, id.hasPrefix("sticker:"), let i = model.design.stickers.firstIndex(where: { "sticker:" + $0.id == id }), model.design.stickers[i].kind != "picture" {
                 Swatches(current: model.design.stickers[i].color, set: { c in model.edit { d in if let j = d.stickers.firstIndex(where: { "sticker:" + $0.id == id }) { d.stickers[j].color = c } } })
             }
+            if let id = model.selection, id.hasPrefix("sticker:"), let i = model.design.stickers.firstIndex(where: { "sticker:" + $0.id == id }), model.design.stickers[i].kind == "picture" {
+                Button { model.removeSelectedStickerBackground() } label: {
+                    Label(model.removingBg ? "Removing background…" : "Remove background ($0.01)", systemImage: "person.crop.rectangle")
+                }.controlSize(.small).disabled(model.removingBg)
+                    .help("Removes the background from the selected sticker picture using Recraft ($0.01 flat, transparent PNG).")
+            }
             Button { addPicture() } label: { Label("Add a picture…", systemImage: "photo.badge.plus") }.controlSize(.small).disabled(model.practice).help("Lays another picture on the thumbnail (a small photo or badge). A copy is kept with this video.")
             Button { model.addWords() } label: { Label("Add more words", systemImage: "textformat.abc") }.controlSize(.small).help("Adds extra words you can type, move and style.")
         }

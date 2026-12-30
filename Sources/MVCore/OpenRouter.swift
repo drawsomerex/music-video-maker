@@ -3,11 +3,15 @@ import Foundation
 
 public enum OpenRouter {
     public static let imageModel = "bytedance-seed/seedream-5-5"
+    public static let editImageModel = "microsoft/mai-image-2.7-flash"
+    public static let removeBgModel = "recraft/remove-background"
     public static let aspectRatio = "16:9"
     public static let quality = "high"
 
     /// Default estimated cost in USD for one 16:9 2K image from `bytedance-seed/seedream-5-5` ($0.02 base, $0.028 with reference image).
     public static let defaultEstimatedCostPerImage: Double = PictureQuality.high.estimate
+    public static let defaultEditCostEstimate: Double = 0.013
+    public static let removeBgCostUSD: Double = 0.01
 
     public struct CreditStatus: Sendable, Equatable {
         public var remainingUSD: Double
@@ -106,6 +110,80 @@ public enum OpenRouter {
     /// `quality`: High (the default) or Medium. `rule`: an approved rule (how bright) that wins over everything in the prompt check.
     /// OpenRouter refuses (402) when the credit left is below what a request might cost at most, even with some credit still showing.
     public static let creditMessage = "OpenRouter needs more credit before it will do this. It holds back the most a request could cost, so a little credit left (under about $1–2) is not enough. Add credit at openrouter.ai (Credits), then try again. Nothing was charged."
+
+    /// Surgical image edit using `microsoft/mai-image-2.7-flash` (~$0.013/edit, #1 editing family on Artificial Analysis).
+    public static func editImage(prompt: String, referenceJPEG: Data, apiKey: String, fallbackCostEstimate: Double = defaultEditCostEstimate) async throws -> GeneratedImage {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw MVError("Enter your OpenRouter API key first to edit images.") }
+        var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/images")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 180
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("https://github.com/drawsomerex/music-video-maker", forHTTPHeaderField: "HTTP-Referer")
+        req.setValue("Music Video Maker", forHTTPHeaderField: "X-Title")
+        let payload: [String: Any] = [
+            "model": editImageModel,
+            "prompt": prompt,
+            "aspect_ratio": aspectRatio,
+            "input_references": [["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + referenceJPEG.base64EncodedString()]]]
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let (data, resp) = try await OpenRouterRetry.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            if status == 402 { throw MVError(creditMessage) }
+            throw MVError("OpenRouter image edit failed (HTTP \(status)).")
+        }
+        return try extractImageResult(from: json, fallbackCost: fallbackCostEstimate)
+    }
+
+    /// Removes the background from a picture using `recraft/remove-background` ($0.01 flat, returns transparent PNG).
+    public static func removeBackground(imageJPEG: Data, apiKey: String) async throws -> GeneratedImage {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw MVError("Enter your OpenRouter API key first to remove backgrounds.") }
+        var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/images")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 120
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("https://github.com/drawsomerex/music-video-maker", forHTTPHeaderField: "HTTP-Referer")
+        req.setValue("Music Video Maker", forHTTPHeaderField: "X-Title")
+        let payload: [String: Any] = [
+            "model": removeBgModel,
+            "input_references": [["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + imageJPEG.base64EncodedString()]]]
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let (data, resp) = try await OpenRouterRetry.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            if status == 402 { throw MVError(creditMessage) }
+            throw MVError("Background removal failed (HTTP \(status)).")
+        }
+        return try extractImageResult(from: json, fallbackCost: removeBgCostUSD)
+    }
+
+    private static func extractImageResult(from json: [String: Any], fallbackCost: Double) throws -> GeneratedImage {
+        var imageBytes: Data? = nil
+        var ext = "png"
+        if let items = json["data"] as? [[String: Any]], let first = items.first {
+            if let mt = first["media_type"] as? String {
+                if mt.contains("jpeg") || mt.contains("jpg") { ext = "jpg" }
+                else if mt.contains("webp") { ext = "webp" }
+            }
+            if let b64 = first["b64_json"] as? String { imageBytes = decodeBase64Image(b64, ext: &ext) }
+            else if let urlStr = first["url"] as? String {
+                if urlStr.hasPrefix("data:") { imageBytes = decodeBase64Image(urlStr, ext: &ext) }
+                else if let u = URL(string: urlStr), let d = try? Data(contentsOf: u) { imageBytes = d }
+            }
+        }
+        guard let valid = imageBytes, !valid.isEmpty else { throw MVError("OpenRouter didn't return image data.") }
+        var reportedCost: Double? = nil
+        if let usage = json["usage"] as? [String: Any] {
+            if let c = (usage["cost"] as? NSNumber)?.doubleValue, c > 0 { reportedCost = c }
+        }
+        return GeneratedImage(data: valid, fileExtension: ext, costUSD: max(0.0001, reportedCost ?? fallbackCost))
+    }
 
     public static func generateImage(prompt promptIn: String, apiKey: String, fallbackCostEstimate: Double = defaultEstimatedCostPerImage, referenceJPEGs: [Data] = [], scene: String? = nil,
                                      quality pictureQuality: PictureQuality = .high, rule: String? = nil, enhance: Bool = false) async throws -> GeneratedImage {

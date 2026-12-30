@@ -901,7 +901,7 @@ public enum Pipeline {
     public static func fixSectionImage(section index: Int, plan: inout Plan, work: URL, config: Config = .load()) async throws -> OpenRouter.GeneratedImage {
         let s = index < 0 ? plan.intro : plan.sections[index]
         guard let fix = s.selectedCandidate?.checkFix else { throw MVError("There is nothing to fix in this picture.") }
-        return try await redrawFromPicture(section: index, plan: &plan, work: work, prompt: PictureCheck.fixPrompt(fix), quality: plan.pictureQuality, label: "Fixed: \(fix)", config: config)
+        return try await redrawFromPicture(section: index, plan: &plan, work: work, prompt: PictureCheck.fixPrompt(fix), quality: plan.pictureQuality, useEditor: true, label: "Fixed: \(fix)", config: config)
     }
 
     /// The prompt for "Make highest quality": the same picture, redrawn at the best quality with finer detail and sharper edges.
@@ -917,13 +917,18 @@ public enum Pipeline {
     }
 
     /// Redraws a part's picture with the picture itself attached as the guide; the camera move and focal points carry over.
-    static func redrawFromPicture(section index: Int, plan: inout Plan, work: URL, prompt: String, quality: PictureQuality, enhance: Bool = false, label: String, config: Config) async throws -> OpenRouter.GeneratedImage {
+    static func redrawFromPicture(section index: Int, plan: inout Plan, work: URL, prompt: String, quality: PictureQuality, enhance: Bool = false, useEditor: Bool = false, label: String, config: Config) async throws -> OpenRouter.GeneratedImage {
         let taskBase = plan
         let s = index < 0 ? plan.intro : plan.sections[index]
         guard let c = s.selectedCandidate, c.videoFile == nil, let file = c.fullFile,
               let img = loadImage(work.appendingPathComponent(file), maxPixel: 1536), let jpeg = PictureFit.jpegData(img, quality: 0.92) else { throw MVError("This part has no picture to redraw.") }
-        let gen = try await OpenRouter.generateImage(prompt: prompt, apiKey: config.openRouterKey, fallbackCostEstimate: enhance ? PictureQuality.enhanceEstimate : quality.estimate,
+        let gen: OpenRouter.GeneratedImage
+        if useEditor {
+            gen = try await OpenRouter.editImage(prompt: prompt, referenceJPEG: jpeg, apiKey: config.openRouterKey)
+        } else {
+            gen = try await OpenRouter.generateImage(prompt: prompt, apiKey: config.openRouterKey, fallbackCostEstimate: enhance ? PictureQuality.enhanceEstimate : quality.estimate,
                                                      referenceJPEGs: [jpeg], quality: quality, enhance: enhance)
+        }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("mv_\(UUID().uuidString)_fix.\(gen.fileExtension)")
         let sharp = FileManager.default.temporaryDirectory.appendingPathComponent("mv_\(UUID().uuidString)_sharp.jpg")
         defer { try? FileManager.default.removeItem(at: tmp); try? FileManager.default.removeItem(at: sharp) }

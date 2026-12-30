@@ -757,6 +757,22 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                 if part != .shorts {
                 if part == .all { lengthBlock }
                 scenesRow
+                if p.pictures.count >= 2 {
+                    HStack(spacing: 8) {
+                        Menu {
+                            ForEach(0..<(p.pictures.count - 1), id: \.self) { i in
+                                Button("Morph picture \(i + 1) → picture \(i + 2) (5 s, $0.10)") {
+                                    model.loopMakeMorphTransition(from: p.pictures[i], to: p.pictures[i + 1])
+                                }
+                            }
+                        } label: {
+                            Label("Create morph transition ($0.10)…", systemImage: "wand.and.rays")
+                        }
+                        .fixedSize().disabled(working || !model.hasOpenRouterKey)
+                        .help("Uses TBC Mischief 2 (first frame → last frame) to generate a smooth 5-second morph transition between two scene pictures.")
+                        Spacer(minLength: 0)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     if !p.tracks.isEmpty && !p.hasReplacementAudio {
                         Toggle(isOn: bind(\.includeMusic)) {

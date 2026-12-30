@@ -137,13 +137,39 @@ extension Pipeline {
         try savePending(pendingClipJobs(work: work).filter { $0.job != id }, work: work)
     }
 
-    /// A cheap cloud vision check (about a tenth of a cent): five frames across the clip, looking only for physically impossible things.
-    /// Returns a short warning, or nil when nothing looked wrong. Never throws and never redoes anything.
+    /// A cheap cloud vision check (~0.04¢ with Meta Muse Ember 1.1): uploads the actual MP4 natively (when ≤ 4 MB) so it can spot
+    /// motion flicker, camera drift, warping, and loop-seam jumps; automatically falls back to 5 evenly spaced frames if larger or rejected.
     public static func realismWarning(clipFile: URL, idea: String, config: Config = .load()) async -> (warning: String?, costUSD: Double) {
         guard !config.effectiveOpenRouterKey.isEmpty else { return (nil, 0) }
+        let apiKey = config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rubric = "Judge only whether this AI-generated video clip looks physically believable and consistent.\nDoes it contain PHYSICAL IMPOSSIBILITIES or obvious AI glitches: warping/melting architecture, wrong number of limbs or fingers, duplicated or merging people/objects, things passing through solid things, floating or teleporting objects, unnatural water/liquids, flicker, camera drift, or the main subject changing identity? Flag only clear issues. Reply with ONLY JSON: {\"ok\": true or false, \"problems\": \"one short sentence, or empty\"}"
+
+        func sendChat(_ content: [[String: Any]]) async -> (ok: Bool, warning: String?, cost: Double) {
+            var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!); req.httpMethod = "POST"; req.timeoutInterval = 90
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization"); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "meta/muse-ember-1.1", "temperature": 0, "usage": ["include": true], "messages": [["role": "user", "content": content]]] as [String: Any])
+            guard let (d, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let ch = (j["choices"] as? [[String: Any]])?.first, let msg = (ch["message"] as? [String: Any])?["content"] as? String else { return (false, nil, 0) }
+            let cost = ((j["usage"] as? [String: Any])?["cost"] as? NSNumber)?.doubleValue ?? 0
+            guard let o = OMLX.json(from: msg) as? [String: Any], (o["ok"] as? Bool) == false else { return (true, nil, cost) }
+            let p = (o["problems"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return (true, p.isEmpty ? "Something in this clip may look physically wrong." : p, cost)
+        }
+
+        // 1. Prefer native MP4 video upload (≤ 4 MB) so Muse Ember 1.1 inspects actual motion & flicker
+        if let rawMP4 = try? Data(contentsOf: clipFile), rawMP4.count > 0, rawMP4.count <= 4_000_000 {
+            let nativeContent: [[String: Any]] = [
+                ["type": "text", "text": rubric],
+                ["type": "video_url", "video_url": ["url": "data:video/mp4;base64," + rawMP4.base64EncodedString()]]
+            ]
+            let r = await sendChat(nativeContent)
+            if r.ok { return (r.warning, r.cost) }
+        }
+
+        // 2. Fallback: 5 evenly spaced JPEG frames
         let asset = AVURLAsset(url: clipFile); let dur = max(1, CMTimeGetSeconds(asset.duration))
         let gen = AVAssetImageGenerator(asset: asset); gen.appliesPreferredTrackTransform = true; gen.maximumSize = CGSize(width: 640, height: 640)
-        var content: [[String: Any]] = [["type": "text", "text": "These are 5 frames spread evenly across one AI-generated video clip, in order. Do NOT compare it with any description: judge only whether it looks physically possible.\nDoes the clip contain PHYSICAL IMPOSSIBILITIES or obvious AI glitches: wrong number of limbs or fingers, duplicated or merging people or objects, things passing through solid things, floating or teleporting objects, liquids behaving wrongly, unnatural walking, clothing changing, the main subject changing identity, melting or warping shapes? Flag only clear impossibilities (angle changes and tiny facial details are fine). Reply with ONLY JSON: {\"ok\": true or false, \"problems\": \"one short sentence, or empty\"}"]]
+        var content: [[String: Any]] = [["type": "text", "text": "These are 5 frames spread evenly across one AI-generated video clip, in order. " + rubric]]
         for k in 0..<5 {
             guard let cg = try? gen.copyCGImage(at: CMTime(seconds: dur * (Double(k) + 0.5) / 5, preferredTimescale: 600), actualTime: nil) else { continue }
             let data = NSMutableData()
@@ -152,15 +178,8 @@ extension Pipeline {
             content.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + (data as Data).base64EncodedString()]])
         }
         guard content.count > 2 else { return (nil, 0) }
-        var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!); req.httpMethod = "POST"; req.timeoutInterval = 90
-        req.setValue("Bearer \(config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization"); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "meta/muse-ember-1.1", "temperature": 0, "usage": ["include": true], "messages": [["role": "user", "content": content]]] as [String: Any])
-        guard let (d, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let ch = (j["choices"] as? [[String: Any]])?.first, let msg = (ch["message"] as? [String: Any])?["content"] as? String else { return (nil, 0) }
-        let cost = ((j["usage"] as? [String: Any])?["cost"] as? NSNumber)?.doubleValue ?? 0
-        guard let o = OMLX.json(from: msg) as? [String: Any], (o["ok"] as? Bool) == false else { return (nil, cost) }
-        let p = (o["problems"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return (p.isEmpty ? "Something in this clip may look physically wrong." : p, cost)
+        let r = await sendChat(content)
+        return (r.warning, r.cost)
     }
 }
 

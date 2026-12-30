@@ -299,6 +299,8 @@ final class AmbientSoundscapeTests: XCTestCase {
 
     func testUpgradedModelDefaultsAndClipDurationSnapping() {
         XCTAssertEqual(OpenRouter.imageModel, "bytedance-seed/seedream-5-5")
+        XCTAssertEqual(OpenRouter.editImageModel, "microsoft/mai-image-2.7-flash")
+        XCTAssertEqual(OpenRouter.removeBgModel, "recraft/remove-background")
         XCTAssertEqual(OpenRouterVideo.model, "tbc/mischief-2")
         XCTAssertEqual(OpenRouterVideo.fallbackPricePerSecond, 0.02, accuracy: 0.0001)
         XCTAssertEqual(Director.model, "meta/muse-ember-1.1")

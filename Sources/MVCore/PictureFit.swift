@@ -140,7 +140,7 @@ public enum PictureFit {
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
                        bitmapInfo: CGBitmapInfo(rawValue: 0), provider: prov, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
-    static func jpegData(_ img: CGImage, quality: Double) -> Data? {
+    public static func jpegData(_ img: CGImage, quality: Double) -> Data? {
         let d = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(d, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)

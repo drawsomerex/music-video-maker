@@ -95,6 +95,26 @@ extension AppModel {
         }
     }
 
+    func loopMakeMorphTransition(from startPic: String, to endPic: String) {
+        guard var p = loopProject, let d = loopDir, loopJob == nil else { return }
+        let cfg = config
+        loopJob = LoopJob(title: "Creating 5s morph transition ($0.10)…")
+        Task {
+            do {
+                let name = try await LoopVideo.makeMorphTransition(&p, from: startPic, to: endPic, dir: d, config: cfg) { ph in
+                    Task { @MainActor in self.loopJob?.phase = ph }
+                }
+                await MainActor.run {
+                    self.loopProject = p
+                    self.loopJob = nil
+                    self.notice = "Morph transition ready and added to your clips (\(name))."
+                }
+            } catch {
+                await MainActor.run { self.loopJob = nil; self.errorMessage = error.localizedDescription }
+            }
+        }
+    }
+
     /// Listens to every song not listened to yet, a song at a time, without holding up anything else on the screen.
     func loopListen() {
         guard let p = loopProject, let d = loopDir else { return }

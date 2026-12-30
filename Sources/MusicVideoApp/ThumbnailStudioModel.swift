@@ -61,6 +61,43 @@ final class ThumbnailStudioModel: ObservableObject {
     var design: ThumbnailDesign { history.current.design }
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
+    @Published var removingBg = false
+
+    func removeSelectedStickerBackground() {
+        guard let id = selection, id.hasPrefix("sticker:"),
+              let idx = design.stickers.firstIndex(where: { "sticker:" + $0.id == id }),
+              design.stickers[idx].kind == "picture",
+              let fileName = design.stickers[idx].file, !fileName.isEmpty else { return }
+        let extrasDir = source.projectDir.appendingPathComponent("thumbnail-extras")
+        let srcURL = extrasDir.appendingPathComponent(fileName)
+        guard let img = NSImage(contentsOf: srcURL),
+              let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let jpeg = PictureFit.jpegData(cg, quality: 0.92) else {
+            notice = "Could not read that sticker picture."; return
+        }
+        let key = Config.load().effectiveOpenRouterKey
+        guard !key.isEmpty else { notice = "Add your OpenRouter key in Settings to remove backgrounds."; return }
+        removingBg = true; notice = "Removing background ($0.01)…"
+        Task {
+            do {
+                let res = try await OpenRouter.removeBackground(imageJPEG: jpeg, apiKey: key)
+                let newName = "cutout-\(Int(Date().timeIntervalSince1970)).png"
+                try FileManager.default.createDirectory(at: extrasDir, withIntermediateDirectories: true)
+                let dst = extrasDir.appendingPathComponent(newName)
+                try res.data.write(to: dst, options: .atomic)
+                await MainActor.run {
+                    self.edit { d in
+                        if let j = d.stickers.firstIndex(where: { "sticker:" + $0.id == id }) { d.stickers[j].file = newName }
+                    }
+                    self.loadAssets(); self.scheduleRender()
+                    self.removingBg = false
+                    self.notice = "Background removed (\(OpenRouter.formatUSD(res.costUSD)))."
+                }
+            } catch {
+                await MainActor.run { self.removingBg = false; self.notice = error.localizedDescription }
+            }
+        }
+    }
     var changed: Bool { history.current != original && !practice }
     var hasPicture: Bool { image != nil }
     var sourceImageForChecks: CGImage? { image }

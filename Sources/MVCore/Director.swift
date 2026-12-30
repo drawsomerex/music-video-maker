@@ -58,18 +58,27 @@ public enum Director {
     - Every picture idea is one vivid sentence of 20–45 words: what we see, where, the moment, the light and weather of that moment, and the shot. No text, signs or lettering in pictures.
     """
 
-    /// Asks the director, and once more by itself if the answer can't be read (about a cent each time).
-    static func ask(_ prompt: String, config: Config) async throws -> (json: [String: Any], cost: Double) {
-        do { return try await askOnce(prompt, config: config) }
+    /// Asks the director (optionally letting `meta/muse-ember-1.1` listen to the song audio!), and retries once if unreadable.
+    static func ask(_ prompt: String, audioURL: URL? = nil, config: Config) async throws -> (json: [String: Any], cost: Double) {
+        do { return try await askOnce(prompt, audioURL: audioURL, config: config) }
         catch let e as MVError where e.localizedDescription.hasPrefix("The director's plan couldn't be read") || e.localizedDescription.hasPrefix("The director didn't answer") {
-            return try await askOnce(prompt, config: config)
+            return try await askOnce(prompt, audioURL: nil, config: config) // safe text-only retry
         }
     }
-    static func askOnce(_ prompt: String, config: Config) async throws -> (json: [String: Any], cost: Double) {
+    static func askOnce(_ prompt: String, audioURL: URL? = nil, config: Config) async throws -> (json: [String: Any], cost: Double) {
+        var userContent: Any = prompt
+        if let u = audioURL, FileManager.default.fileExists(atPath: u.path), let raw = try? Data(contentsOf: u), !raw.isEmpty, raw.count <= 2_500_000 {
+            let ext = u.pathExtension.lowercased()
+            let fmt = (ext == "wav") ? "wav" : (ext == "m4a" ? "m4a" : "mp3")
+            userContent = [
+                ["type": "text", "text": prompt + "\n(The song's audio is attached: listen to its tempo, energy swells, mood, and instrumental breaks when designing the scenes.)"],
+                ["type": "input_audio", "input_audio": ["data": raw.base64EncodedString(), "format": fmt]]
+            ]
+        }
         var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!); req.httpMethod = "POST"; req.timeoutInterval = 180
         req.setValue("Bearer \(config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization"); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: ["model": model, "temperature": 0.8, "response_format": ["type": "json_object"], "usage": ["include": true],
-                                                                   "messages": [["role": "user", "content": prompt]]] as [String: Any])
+                                                                   "messages": [["role": "user", "content": userContent]]] as [String: Any])
         let (d, resp) = try await OpenRouterRetry.data(for: req, idempotent: true)
         if (resp as? HTTPURLResponse)?.statusCode == 402 { throw MVError(OpenRouter.creditMessage) }
         if OpenRouterRetry.isBriefProblem(status: (resp as? HTTPURLResponse)?.statusCode ?? 0) { throw MVError(OpenRouterRetry.busyMessage) }
@@ -136,7 +145,8 @@ public enum Director {
 
         Reply with ONLY this JSON: {"logline":"...","concept":"...","palette":"...","motifs":["...","..."],"style":"...","mood":"bright","weather":"any","time":"any","shot":"any","cast":"...","reference":"search words" or null,"keep":"place|building|subject","pictures":[{"i":-1,"idea":"...","ref":true},{"i":0,"idea":"...","ref":false}, ...]} with one picture for EVERY index above; "ref" says whether that picture shows the reference's place, building or subject (false for pictures of something else, so they are not forced to look like the photo).
         """
-        let (j, cost) = try await ask(prompt, config: config)
+        let songAudioURL: URL? = (work != nil && plan.hasAudioFile) ? Pipeline.audioURL(plan, work: work!) : nil
+        let (j, cost) = try await ask(prompt, audioURL: songAudioURL, config: config)
         var t = Treatment()
         t.logline = j["logline"] as? String ?? ""; t.concept = j["concept"] as? String ?? ""; t.palette = (j["palette"] as? String) ?? (j["palette"] as? [String])?.joined(separator: ", ") ?? ""
         t.motifs = j["motifs"] as? [String] ?? []; t.style = StylePreset.withoutLighting(j["style"] as? String ?? "")
@@ -176,7 +186,7 @@ public enum Director {
         Also list the CAST: any animals, objects or landmarks that return in several scenes, each with the traits that must never change (shape, colours, markings), in one or two sentences. Empty if nothing recurs.
         Reply with ONLY this JSON: {"logline":"...","style":"...","mood":"bright","cast":"...","weather":"any","time":"any","shot":"any","reference":"search words" or null,"keep":"place|building|subject","scenes":["first scene","next scene", ...]} with exactly \(scenes) scene\(scenes == 1 ? "" : "s").
         """
-        let (j, cost) = try await ask(prompt, config: config)
+        let (j, cost) = try await ask(prompt, audioURL: nil, config: config)
         var t = LoopTreatment()
         t.logline = j["logline"] as? String ?? ""; t.style = StylePreset.withoutLighting(j["style"] as? String ?? "")
         t.reference = (j["reference"] as? String).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty || $0.lowercased() == "null" ? nil : $0 }

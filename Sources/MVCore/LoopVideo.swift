@@ -569,7 +569,7 @@ public enum LoopVideo {
     @discardableResult
     public static func fixPicture(_ p: inout LoopProject, dir: URL, picture: String, config: Config = .load()) async throws -> Double {
         guard let fix = p.checks[picture]?.last else { throw MVError("There is nothing to fix in this picture.") }
-        return try await redraw(&p, dir: dir, picture: picture, prompt: PictureCheck.fixPrompt(fix), enhance: false, config: config)
+        return try await redraw(&p, dir: dir, picture: picture, prompt: PictureCheck.fixPrompt(fix), enhance: false, useEditor: true, config: config)
     }
     /// "Make highest quality": redraws the picture from itself at the picture maker's very highest level (more detail, sharper), then sharpens it.
     @discardableResult
@@ -577,11 +577,16 @@ public enum LoopVideo {
         let idea = p.picture == picture ? (p.sceneDrawn ?? p.scene) : p.scene
         return try await redraw(&p, dir: dir, picture: picture, prompt: Pipeline.highestQualityPrompt(idea: idea, style: p.style), enhance: true, config: config)
     }
-    static func redraw(_ p: inout LoopProject, dir: URL, picture: String, prompt: String, enhance: Bool, config: Config) async throws -> Double {
+    static func redraw(_ p: inout LoopProject, dir: URL, picture: String, prompt: String, enhance: Bool, useEditor: Bool = false, config: Config) async throws -> Double {
         let taskBase = p
         guard let img = loadImage(dir.appendingPathComponent(picture), maxPixel: 1536), let jpeg = PictureFit.jpegData(img, quality: 0.92) else { throw MVError("The picture couldn't be read.") }
-        let gen = try await OpenRouter.generateImage(prompt: prompt, apiKey: config.openRouterKey, fallbackCostEstimate: enhance ? PictureQuality.enhanceEstimate : p.pictureQuality.estimate,
+        let gen: OpenRouter.GeneratedImage
+        if useEditor {
+            gen = try await OpenRouter.editImage(prompt: prompt, referenceJPEG: jpeg, apiKey: config.openRouterKey)
+        } else {
+            gen = try await OpenRouter.generateImage(prompt: prompt, apiKey: config.openRouterKey, fallbackCostEstimate: enhance ? PictureQuality.enhanceEstimate : p.pictureQuality.estimate,
                                                      referenceJPEGs: [jpeg], quality: p.pictureQuality, enhance: enhance)
+        }
         let stored = try await storePicture(gen, dir: dir)
         let name = stored.file; if stored.enlarged { p.enlarged.append(name) }
         p.versionCosts[name] = gen.costUSD; p.versionQualities[name] = p.pictureQuality.name
@@ -747,6 +752,26 @@ public enum LoopVideo {
             if let warning = check.warning { p.clipWarning = [p.clipWarning, warning].compactMap { $0 }.joined(separator: " ") }
             try saveMediaResult(p, startedFrom: checkBase, dir: dir)
         }
+    }
+
+    /// Generates a smooth 5-second morph transition clip between two scene pictures using TBC Mischief 2 (`first_frame` → `last_frame`, $0.10).
+    @discardableResult
+    public static func makeMorphTransition(_ p: inout LoopProject, from startPic: String, to endPic: String, dir: URL, config: Config = .load(), onPhase: ((String) -> Void)? = nil) async throws -> String {
+        guard let f1 = Pipeline.firstFrameJPEG(file: dir.appendingPathComponent(startPic), sharp: false),
+              let f2 = Pipeline.firstFrameJPEG(file: dir.appendingPathComponent(endPic), sharp: false) else {
+            throw MVError("Both scene pictures must be readable to create a morph transition.")
+        }
+        let prompt = "Smooth, seamless cinematic transition morphing naturally from the opening scene into the ending scene. Gentle camera drift, continuous lighting and colors, physically plausible motion, no cuts, no text."
+        let clip = try await OpenRouterVideo.generate(prompt: prompt, firstFrameJPEG: f1, lastFrameJPEG: f2, seconds: 5, apiKey: config.openRouterKey,
+                                                      resolution: OpenRouterVideo.resolution, onPhase: onPhase)
+        let name = "morph-" + (clip.jobID.isEmpty ? UUID().uuidString : String(stableSeed(clip.jobID))) + ".mp4"
+        try clip.data.write(to: dir.appendingPathComponent(name))
+        p.clips.append(name)
+        p.videoUSD += clip.costUSD ?? 0.10
+        p.versionCosts[name] = clip.costUSD ?? 0.10
+        p.versionQualities[name] = "Morph transition (Mischief 2)"
+        try saveChecked(p, dir)
+        return name
     }
 
     static func keepClip(_ p: inout LoopProject, dir: URL, data: Data, cost: Double, config: Config, jobID: String? = nil) throws {
