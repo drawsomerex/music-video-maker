@@ -163,6 +163,13 @@ public enum OpenRouter {
         return try extractImageResult(from: json, fallbackCost: removeBgCostUSD)
     }
 
+    /// Isolates a subject picture's main subject on a clean pure white background using `microsoft/mai-image-2.7-flash` (~$0.013).
+    /// Ideal for subject reference images sent to Seedream 5.5 (which uses JPEG references without an alpha channel).
+    public static func isolateSubjectWithMAI(imageJPEG: Data, apiKey: String) async throws -> GeneratedImage {
+        let prompt = "Keep the exact main subject completely unchanged (same pose, face, clothing, markings, colors, proportions, textures, and fine details). Completely remove the entire background and place the subject cleanly isolated on a solid pure white background with no shadows, no props, no text, and no borders."
+        return try await editImage(prompt: prompt, referenceJPEG: imageJPEG, apiKey: apiKey, fallbackCostEstimate: defaultEditCostEstimate)
+    }
+
     private static func extractImageResult(from json: [String: Any], fallbackCost: Double) throws -> GeneratedImage {
         var imageBytes: Data? = nil
         var ext = "png"

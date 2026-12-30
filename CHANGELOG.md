@@ -4,6 +4,11 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+- **Optional pre-run direction sheet for "Direct for me":** clicking **Direct it for me** / **Make it all automatically** / **Direct the rest** in either Music Videos or Looping Videos (both designs) now opens a lightweight optional sheet where you can press Enter immediately to run as before, or first:
+  - Add a **direction / nudge** that guides the director with highest priority.
+  - Set, replace, search online for, or clear the **subject / reference image** and choose what to keep (**The place**, **The building**, or **The subject**).
+  - Click **Remove background (MAI)** to cleanly isolate the subject on a pure solid white background using **`microsoft/mai-image-2.7-flash`** (~$0.013) before generating scenes (with Undo support).
+  - Choose whether to **keep existing images** (default) or **redraw existing images** with your new direction, and optionally **pause to approve the plan** before drawing.
 
 ## [2.0.21] - 2026-12-30
 - **Faster Looping Video exports (3–8× faster on long videos):**

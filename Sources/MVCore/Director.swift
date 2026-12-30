@@ -115,7 +115,7 @@ public enum Director {
     /// Plans a music video: the treatment and one picture idea for every part of the song.
     /// The director always reads the title, the song description and the lyrics: the decisions rest mainly on the description, then on the
     /// story the lyrics tell. A song without lyrics yet is listened to with Parakeet first (`work` = its folder).
-    public static func musicVideo(_ plan: Plan, work: URL? = nil, config: Config = .load()) async throws -> (Treatment, Double) {
+    public static func musicVideo(_ plan: Plan, work: URL? = nil, direction: String = "", config: Config = .load()) async throws -> (Treatment, Double) {
         func time(_ x: Double) -> String { String(format: "%d:%02d", Int(x) / 60, Int(x) % 60) }
         var lyrics = plan.lines.map(\.text).joined(separator: "\n")
         if lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let w = work {
@@ -127,9 +127,11 @@ public enum Director {
             if let r = s.repeatOf { line += " | (same words as \(r): a visual rhyme of it)" }
             parts.append(line)
         }
+        let dirTrim = direction.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dirBlock = dirTrim.isEmpty ? "" : "\nAUTHOR'S DIRECTION FOR THIS RUN (highest priority — follow closely): \(dirTrim)\n"
         let prompt = """
         You are the director of a music video for the song "\(plan.title)".
-        \(songBrief(description: plan.description, notes: plan.songNotes, lyrics: lyrics))\(plan.setting.isEmpty ? "" : "\nSetting and theme fixed by the author: \(plan.setting).")
+        \(dirBlock)\(songBrief(description: plan.description, notes: plan.songNotes, lyrics: lyrics))\(plan.setting.isEmpty ? "" : "\nSetting and theme fixed by the author: \(plan.setting).")
         Each part of the song below gets ONE still picture (it is slowly panned and zoomed while that part plays).
 
         \(craft)
@@ -166,15 +168,17 @@ public enum Director {
     }
 
     /// Plans a looping video: one world in a few scenes that loop well.
-    public static func looping(_ p: LoopProject, scenes: Int, config: Config = .load()) async throws -> (LoopTreatment, Double) {
+    public static func looping(_ p: LoopProject, scenes: Int, direction: String = "", config: Config = .load()) async throws -> (LoopTreatment, Double) {
         let songs = p.tracks.map(\.title).filter { !$0.isEmpty }.prefix(30).joined(separator: "; ")
         let words = p.tracks.prefix(6).compactMap { t -> String? in
             guard let l = t.lyrics?.trimmingCharacters(in: .whitespacesAndNewlines), l.count > 20 else { return nil }
             return "\"\(t.title)\":\n\(l.prefix(1500))"
         }.joined(separator: "\n\n")
+        let dirTrim = direction.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dirBlock = dirTrim.isEmpty ? "" : "\nAUTHOR'S DIRECTION FOR THIS RUN (highest priority — follow closely): \(dirTrim)\n"
         let prompt = """
         You are the director of a long, calm looping music video (study and relaxation music) called "\(p.title)".\(songs.isEmpty ? "" : " The songs: \(songs).")
-        \(songBrief(description: p.about, notes: "", lyrics: words))
+        \(dirBlock)\(songBrief(description: p.about, notes: "", lyrics: words))
         The video is \(scenes) scene\(scenes == 1 ? "" : "s"); each is ONE still picture brought to life as a 15-second clip that loops seamlessly, with a completely still camera.
 
         Work like an acclaimed director: ONE world and one clear concept (a logline of 15–30 words); ONE medium and technique with a restricted palette, never mentioning lighting, time of day or weather; the scenes are the SAME place (or building, or subject) at different moments, each with one clear change (another time of day, weather, season, or a calm new element), so together they feel like a journey through one world.

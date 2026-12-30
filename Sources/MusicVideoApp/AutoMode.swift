@@ -45,18 +45,35 @@ struct DirectorReview: Identifiable {
     var hasOwnSource: Bool                         // you already chose a picture to base it on (it is kept)
 }
 
+/// Optional nudge & image controls shown when you press "Direct for me" (you can skip everything and press Enter / Start immediately).
+struct DirectForMePrompt: Identifiable {
+    let id = UUID()
+    var isLoop: Bool
+    var direction: String = ""
+    var redrawExisting: Bool = false
+    var pauseForReview: Bool = false
+}
+
 extension AppModel {
     // MARK: music video
     /// The price of doing everything automatically: every picture, and the cast sheet.
     var autoSongPrice: Double { Double((plan?.sections.count ?? 0) + 2) * perImageCostUSD }
     static let songSteps = ["Plan the video", "Picture to base it on", "Cast sheet", "Draw the pictures", "Preview"]
 
-    /// One click: the director plans, everything is drawn, the preview opens.
-    func autoDirect() { songDirector(review: false) }
+    /// Opens the optional pre-run direction sheet (nudge, reference/subject image, MAI background removal, update existing images).
+    func autoDirect() {
+        guard plan != nil, workDir != nil else { return }
+        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
+        directForMe = DirectForMePrompt(isLoop: false)
+    }
+    /// Starts the music-video director immediately with an optional nudge and image update choice.
+    func startAutoDirect(direction: String = "", redrawExisting: Bool = false, pauseForReview: Bool = false) {
+        songDirector(review: pauseForReview, direction: direction, redrawExisting: redrawExisting)
+    }
     /// The director plans, then you approve its choices.
     func directorPlan() { songDirector(review: true) }
 
-    private func songDirector(review: Bool) {
+    private func songDirector(review: Bool, direction: String = "", redrawExisting: Bool = true) {
         guard plan != nil, let w = workDir else { return }
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
         let cfg = config
@@ -66,7 +83,7 @@ extension AppModel {
             let bh = self.busyHandler
             try await self.directorStep(0, "Reading the song description and the lyrics")
             bh("The director is reading the song description and the lyrics, and planning the video…", 0.1)
-            let (t, cost) = try await Director.musicVideo(p0, work: w, config: cfg)
+            let (t, cost) = try await Director.musicVideo(p0, work: w, direction: direction, config: cfg)
             try Task.checkCancellation()
             self.editSong { $0.totalGenerationCostUSD += cost }
             var c = DirectorChoices(style: t.style.isEmpty ? p0.style : t.style, brightness: p0.brightness, suggested: t.mood, weather: t.weather, time: t.timeOfDay, shot: t.shot,
@@ -76,18 +93,18 @@ extension AppModel {
                 self.directorRun = nil
                 self.directorReview = DirectorReview(logline: t.logline, summary: t.summary, song: t, choices: c, hasOwnSource: p0.source != nil)
             } else {
-                try await self.songCarryOut(t, c, work: w, config: cfg)
+                try await self.songCarryOut(t, c, work: w, config: cfg, redrawExisting: redrawExisting)
             }
         }
     }
 
     /// Applies the director's plan with these choices, then draws every picture and opens the preview. Ideas you wrote yourself are kept.
-    func carryOutSong(_ t: Treatment, _ c: DirectorChoices) {
+    func carryOutSong(_ t: Treatment, _ c: DirectorChoices, redrawExisting: Bool = true) {
         guard let w = workDir else { return }
         let cfg = config
         directorRun = DirectorRun(loop: false, steps: Self.songSteps, current: 1)
         runBackground(initialPhase: "Carrying out the director's plan…") { [weak self] in
-            try await self?.songCarryOut(t, c, work: w, config: cfg)
+            try await self?.songCarryOut(t, c, work: w, config: cfg, redrawExisting: redrawExisting)
         }
     }
     /// The director's ideas go into the parts you didn't write yourself (with whether each one shows the reference's place, building or subject).
@@ -100,7 +117,7 @@ extension AppModel {
         put(&p.intro, -1)
         for i in p.sections.indices { put(&p.sections[i], i) }
     }
-    private func songCarryOut(_ t: Treatment, _ c: DirectorChoices, work w: URL, config cfg: Config) async throws {
+    private func songCarryOut(_ t: Treatment, _ c: DirectorChoices, work w: URL, config cfg: Config, redrawExisting: Bool = true) async throws {
         guard var p = plan else { return }
         let bh = busyHandler
         checkpoint("The director's plan")
@@ -133,7 +150,19 @@ extension AppModel {
             plan = p; persist()
         }
         try await directorStep(3, "")
-        try await drawLoop(Array(-1..<(plan?.sections.count ?? 0)), work: w)
+        let allIndices: [Int] = Array(((plan?.showTitleCard ?? false) ? -1 : 0)..<(plan?.sections.count ?? 0))
+        let targets: [Int]
+        if redrawExisting {
+            targets = allIndices
+        } else if let cur = plan {
+            targets = allIndices.filter { i in
+                let sec = i < 0 ? cur.intro : cur.sections[i]
+                return sec.selectedCandidate?.fullFile == nil
+            }
+        } else {
+            targets = allIndices
+        }
+        if !targets.isEmpty { try await drawLoop(targets, work: w) }
         try await directorStep(4, "Opening the preview")
         directorRun = nil
         showFullPreview = true
@@ -256,16 +285,26 @@ extension AppModel {
     }
     var loopAutoPrice: Double { Double(loopAutoScenes) * loopScenePrice }
 
-    /// One click: the director plans, the pictures and clips are made, the preview opens.
+    /// Opens the optional pre-run direction sheet for a looping video (nudge, reference/subject image, MAI background removal, update existing scenes).
     func loopAutoAsk() {
+        guard loopProject != nil else { return }
+        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
+        directForMe = DirectForMePrompt(isLoop: true)
+    }
+    /// Starts the looping-video director immediately with an optional nudge and review choice.
+    func startLoopAuto(direction: String = "", redrawExisting: Bool = true, pauseForReview: Bool = false) {
         guard let p = loopProject else { return }
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
-        let c = DirectorChoices(brightness: p.brightness, quality: p.pictureQuality, scenes: loopAutoScenes)
-        loopAuto(c, treatment: nil)
+        if pauseForReview {
+            loopDirectorPlan(direction: direction)
+        } else {
+            let c = DirectorChoices(brightness: p.brightness, quality: p.pictureQuality, scenes: loopAutoScenes)
+            loopAuto(c, treatment: nil, direction: direction)
+        }
     }
     static let loopSteps = ["Listen to the songs", "Plan the scenes", "Picture to base it on", "Make the scenes", "Preview"]
     /// The director plans the looping video, then you approve its choices.
-    func loopDirectorPlan() {
+    func loopDirectorPlan(direction: String = "") {
         guard let p0 = loopProject, let d = loopDir else { return }
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
         config = Config.load()
@@ -278,7 +317,7 @@ extension AppModel {
             await Director.listen(&q, dir: d, config: cfg)
             try await self?.directorStep(1, "Writing the scenes")
             await MainActor.run { self?.loopJob?.phase = "The director is planning the scenes…" }
-            let (t, cost) = try await Director.looping(q, scenes: scenes, config: cfg)
+            let (t, cost) = try await Director.looping(q, scenes: scenes, direction: direction, config: cfg)
             q.imagesUSD += cost
             let c = DirectorChoices(style: t.style.isEmpty ? q.style : t.style, brightness: p0.brightness, suggested: t.mood, weather: t.weather, time: t.timeOfDay, shot: t.shot,
                                     quality: p0.pictureQuality, reference: q.source == nil ? (t.reference ?? "") : "", keep: t.keep, cast: t.cast, scenes: max(1, min(t.scenes.count, scenes)), sceneTexts: t.scenes)
@@ -292,7 +331,7 @@ extension AppModel {
 
     /// Makes the looping video with these choices: the director plans (unless its plan is given), then each scene's picture and clip, then the preview.
     /// Pause waits after the step in progress (a clip HeyGen is making is finished first); the scenes still to come can be rewritten while paused.
-    func loopAuto(_ c: DirectorChoices, treatment: LoopTreatment?) {
+    func loopAuto(_ c: DirectorChoices, treatment: LoopTreatment?, direction: String = "") {
         guard let d = loopDir else { return }
         config = Config.load()
         let cfg = config, scenes = c.scenes
@@ -307,7 +346,7 @@ extension AppModel {
                 await Director.listen(&q, dir: d, config: cfg)
                 try await self?.directorStep(1, "Writing the scenes")
                 await phase("Automatic: the director is planning the video…")
-                let (made, cost) = try await Director.looping(q, scenes: scenes, config: cfg)
+                let (made, cost) = try await Director.looping(q, scenes: scenes, direction: direction, config: cfg)
                 t = made; q.imagesUSD += cost
             }
             let scenesToMake = DirectorScenes.approved(c.sceneTexts.isEmpty ? t.scenes : c.sceneTexts, scenes: scenes)
@@ -459,10 +498,205 @@ struct DirectorSheet: View {
     }
 }
 
-/// Shows the director's plan for approval.
+extension AppModel {
+    /// Removes the background from a Music Video or Looping Video subject/reference image using MAI Image 2.7 Flash (~$0.013).
+    func removeSourceBackgroundWithMAI(isLoop: Bool) async throws {
+        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
+        let key = config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isLoop {
+            guard var p = loopProject, let d = loopDir, let src = p.source else { return }
+            let srcURL = d.appendingPathComponent(src)
+            guard let jpeg = SubjectPicture.referenceJPEG(srcURL) else { throw MVError("Couldn't read that subject image.") }
+            let res = try await OpenRouter.isolateSubjectWithMAI(imageJPEG: jpeg, apiKey: key)
+            let name = "reference-nobg-\(Int(Date().timeIntervalSince1970)).\(res.fileExtension)"
+            try res.data.write(to: d.appendingPathComponent(name))
+            p.source = name; p.nextFocus = .subject; p.imagesUSD += res.costUSD
+            LoopVideo.save(p, d); loopProject = p
+        } else {
+            guard var p = plan, let w = workDir, let src = p.source else { return }
+            let srcURL = w.appendingPathComponent(src)
+            guard let jpeg = SubjectPicture.referenceJPEG(srcURL) else { throw MVError("Couldn't read that subject image.") }
+            let res = try await OpenRouter.isolateSubjectWithMAI(imageJPEG: jpeg, apiKey: key)
+            let name = "reference-nobg-\(Int(Date().timeIntervalSince1970)).\(res.fileExtension)"
+            try res.data.write(to: w.appendingPathComponent(name))
+            checkpoint("Remove subject background (MAI)")
+            p.source = name; p.nextFocus = .subject; p.totalGenerationCostUSD += res.costUSD
+            plan = p; persist()
+        }
+    }
+}
+
+/// Optional pre-run direction sheet for "Direct for me": lets you nudge the director, update/choose/isolate a subject image with MAI, or redraw existing images.
+/// Every field is optional — pressing Return or clicking the primary button immediately starts directing.
+struct DirectForMeSheet: View {
+    @EnvironmentObject var model: AppModel
+    @State var prompt: DirectForMePrompt
+    @State private var showFind = false
+    @State private var removingBG = false
+    @State private var bgError: String?
+
+    private var sourceURL: URL? {
+        if prompt.isLoop {
+            guard let src = model.loopProject?.source, let d = model.loopDir else { return nil }
+            let u = d.appendingPathComponent(src)
+            return FileManager.default.fileExists(atPath: u.path) ? u : nil
+        } else {
+            guard let src = model.plan?.source, let w = model.workDir else { return nil }
+            let u = w.appendingPathComponent(src)
+            return FileManager.default.fileExists(atPath: u.path) ? u : nil
+        }
+    }
+    private var existingDrawnCount: Int {
+        if prompt.isLoop {
+            return model.loopProject?.pictures.count ?? 0
+        } else {
+            guard let p = model.plan else { return 0 }
+            let secs = p.sections.filter { $0.selectedCandidate?.fullFile != nil }.count
+            let intro = (p.showTitleCard && p.intro.selectedCandidate?.fullFile != nil) ? 1 : 0
+            return secs + intro
+        }
+    }
+    private var keepFocus: Binding<NextFocus> {
+        Binding(
+            get: { prompt.isLoop ? (model.loopProject?.nextFocus ?? .place) : (model.plan?.nextFocus ?? .place) },
+            set: { val in
+                if prompt.isLoop { model.editLoop { $0.nextFocus = val } }
+                else { model.editSong { $0.nextFocus = val } }
+            }
+        )
+    }
+    private var estimatedPrice: Double {
+        if prompt.isLoop { return model.loopAutoPrice }
+        guard let p = model.plan else { return model.autoSongPrice }
+        let total = p.sections.count + (p.showTitleCard ? 1 : 0)
+        let missing = max(0, total - existingDrawnCount)
+        let drawCount = prompt.redrawExisting ? total : missing
+        return Double(drawCount + 1) * model.perImageCostUSD
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(prompt.isLoop ? "Direct looping video (optional)" : "Direct it for me (optional)").font(.title2.bold())
+                Text("Everything below is optional. Add a nudge, update your subject/reference image, or just press Start to let the director run right away.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Direction / nudge (optional)").font(.callout.weight(.semibold))
+                        TextField("e.g. Cozy golden-hour watercolor, gentle mist over the wooden bridge, warm lantern glow…",
+                                  text: $prompt.direction, axis: .vertical)
+                            .lineLimit(2...5)
+                            .textFieldStyle(.roundedBorder)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Subject or reference image (optional)").font(.callout.weight(.semibold))
+                        HStack(alignment: .top, spacing: 12) {
+                            if let u = sourceURL, let nsImg = NSImage(contentsOf: u) {
+                                Image(nsImage: nsImg)
+                                    .resizable().scaledToFill()
+                                    .frame(width: 120, height: 68)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.15)))
+                            } else {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(Color.primary.opacity(0.06))
+                                    .frame(width: 120, height: 68)
+                                    .overlay(Text("None set").font(.caption).foregroundStyle(.secondary))
+                            }
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 8) {
+                                    Button("Choose image…") {
+                                        if prompt.isLoop { model.loopChooseSource() } else { model.chooseSongReference() }
+                                    }
+                                    Button("Find online…") { showFind = true }
+                                    if sourceURL != nil {
+                                        Button("Clear", role: .destructive) {
+                                            if prompt.isLoop { model.editLoop { $0.source = nil } }
+                                            else { model.clearSongSource() }
+                                        }
+                                    }
+                                }
+                                if sourceURL != nil {
+                                    HStack(spacing: 8) {
+                                        Button {
+                                            removingBG = true; bgError = nil
+                                            Task {
+                                                do { try await model.removeSourceBackgroundWithMAI(isLoop: prompt.isLoop) }
+                                                catch { bgError = error.localizedDescription }
+                                                removingBG = false
+                                            }
+                                        } label: {
+                                            if removingBG {
+                                                HStack(spacing: 5) { ProgressView().controlSize(.small); Text("Removing background…") }
+                                            } else {
+                                                Label("Remove background (MAI)", systemImage: "person.crop.rectangle")
+                                            }
+                                        }
+                                        .disabled(removingBG)
+                                        .help("Uses MAI Image 2.7 Flash (~$0.013) to isolate the main subject on a clean white background so scenes only pull the subject.")
+                                        Picker("Keep", selection: keepFocus) {
+                                            ForEach(NextFocus.allCases, id: \.self) { Text($0.name).tag($0) }
+                                        }.labelsHidden().frame(maxWidth: 140)
+                                    }
+                                }
+                                if let e = bgError { Text(e).font(.caption).foregroundStyle(.orange) }
+                            }
+                        }
+                    }
+
+                    if existingDrawnCount > 0 {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Existing images (\(existingDrawnCount) already made)").font(.callout.weight(.semibold))
+                            Toggle(prompt.isLoop ? "Replace existing scenes with the new direction" : "Redraw existing images with my direction", isOn: $prompt.redrawExisting)
+                                .help(prompt.redrawExisting ? "Redraws existing images using your new direction/subject (earlier versions are kept)." : "Keeps existing images and only draws the missing ones.")
+                        }
+                    }
+
+                    Toggle("Pause to approve the plan before drawing", isOn: $prompt.pauseForReview)
+                        .help("If checked, opens the director's plan review sheet before generating any images.")
+                }
+            }
+
+            HStack {
+                Button("Cancel", role: .cancel) { model.directForMe = nil }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Text("About \(OpenRouter.formatUSD(estimatedPrice))\(model.openRouterCredits.map { " · credit \(OpenRouter.formatCredits($0))" } ?? "")")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button {
+                    let req = prompt
+                    model.directForMe = nil
+                    if req.isLoop {
+                        model.startLoopAuto(direction: req.direction, redrawExisting: req.redrawExisting, pauseForReview: req.pauseForReview)
+                    } else {
+                        model.startAutoDirect(direction: req.direction, redrawExisting: req.redrawExisting, pauseForReview: req.pauseForReview)
+                    }
+                } label: {
+                    Label("Start Directing", systemImage: "wand.and.stars").font(.headline)
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(removingBG)
+            }
+        }
+        .padding(22).frame(minWidth: 560, idealWidth: 640, minHeight: 400, idealHeight: 480)
+        .sheet(isPresented: $showFind) {
+            FindPictureSheet { u in
+                if prompt.isLoop { model.loopSetReference(u) } else { model.setSongReference(u) }
+            }
+        }
+    }
+}
+
+/// Shows the director's optional pre-run direction sheet and post-plan approval sheet.
 struct AutoAskModifier: ViewModifier {
     @EnvironmentObject var model: AppModel
     func body(content: Content) -> some View {
-        content.sheet(item: $model.directorReview) { r in DirectorSheet(review: r).environmentObject(model) }
+        content
+            .sheet(item: $model.directForMe) { req in DirectForMeSheet(prompt: req).environmentObject(model) }
+            .sheet(item: $model.directorReview) { r in DirectorSheet(review: r).environmentObject(model) }
     }
 }

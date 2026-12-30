@@ -85,6 +85,7 @@ final class AppModel: ObservableObject {
     @Published var loopClipForSong: String?         // a looping video: the song (its id) the next new clip gets tied to
     @Published var directorRun: DirectorRun?        // the director at work: its steps, where it is, paused or not
     @Published var directorReview: DirectorReview?  // the director's plan, waiting for you to approve its choices
+    @Published var directForMe: DirectForMePrompt?  // optional pre-run nudge & subject image sheet for "Direct for me"
     @Published var autoPending = false              // Automatic mode was chosen on the first screen: plan, draw and preview once the song is ready
     @Published var loopAutoFinished = false         // a looping video's Automatic mode has finished: open its preview
     @Published var pictureFit: PictureFitRequest?   // an outside photo that isn't widescreen, waiting to be extended or cropped
