@@ -4,6 +4,8 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+
+## [2.0.22] - 2026-12-30
 - **Optional pre-run direction sheet for "Direct for me":** clicking **Direct it for me** / **Make it all automatically** / **Direct the rest** in either Music Videos or Looping Videos (both designs) now opens a lightweight optional sheet where you can press Enter immediately to run as before, or first:
   - Add a **direction / nudge** that guides the director with highest priority.
   - Set, replace, search online for, or clear the **subject / reference image** and choose what to keep (**The place**, **The building**, or **The subject**).
