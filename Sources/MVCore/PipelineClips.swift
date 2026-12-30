@@ -1,4 +1,4 @@
-// Making video clips for a section (HeyGen via OpenRouter): the first frame is the section's picture, or the last frame of the clip before.
+// Making video clips for a section (TBC Mischief 2 via OpenRouter): the first frame is the section's picture, or the last frame of the clip before.
 import Foundation
 import ImageIO
 import AVFoundation
@@ -20,7 +20,7 @@ extension Pipeline {
         return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 
-    /// A clip that has been ordered (and so paid for) but not yet saved. It is written to disk the moment HeyGen accepts the order, so a clip is never lost
+    /// A clip that has been ordered (and so paid for) but not yet saved. It is written to disk the moment TBC Mischief 2 accepts the order, so a clip is never lost
     /// if the app is closed while it is being made.
     public struct PendingClipJob: Codable { public var job: String; public var section: Int; public var seconds: Int; public var offset: Double; public var prompt: String; public var started: Date; public var usedSeconds: Int? = nil; public var sharp: Bool? = nil }
     static let pendingVideoLock = NSRecursiveLock()

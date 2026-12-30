@@ -118,7 +118,7 @@ public struct ImageCandidate: Codable, Identifiable, Hashable {
     }
 }
 
-/// A generated video clip (HeyGen) that plays at the start of a section instead of Ken Burns. A section can have several, back to back.
+/// A generated video clip (TBC Mischief 2) that plays at the start of a section instead of Ken Burns. A section can have several, back to back.
 public struct SectionClip: Codable, Identifiable, Hashable {
     public var id: String = UUID().uuidString
     public var file: String = ""            // clips/….mp4, relative to the project folder

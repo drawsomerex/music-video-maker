@@ -7,7 +7,7 @@ struct LoopJob {
     var title: String
     var phase = ""
     var progress: Double? = nil
-    var estimatedSeconds: Double? = nil        // HeyGen and the picture maker report no progress: the bar is an estimate
+    var estimatedSeconds: Double? = nil        // TBC Mischief 2 and the picture maker report no progress: the bar is an estimate
     var started = Date()
     func fraction(now: Date) -> Double? {
         if let p = progress { return p }
@@ -316,7 +316,7 @@ extension AppModel {
             try await LoopVideo.makeNextPicture(&q, dir: d, config: cfg)
             await MainActor.run { self?.loopJob?.phase = "Adding another scene: looking at what should move…" }
             await LoopVideo.refreshMotion(&q, dir: d, config: cfg)
-            await MainActor.run { self?.loopJob?.phase = "Adding another scene: HeyGen is making its clip (a few minutes)…" }
+            await MainActor.run { self?.loopJob?.phase = "Adding another scene: TBC Mischief 2 is making its clip (a few minutes)…" }
             try await LoopVideo.makeClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = "Adding another scene: " + ph } }
             if let new = q.clip {
                 var list = LoopVideo.sceneClips(p)

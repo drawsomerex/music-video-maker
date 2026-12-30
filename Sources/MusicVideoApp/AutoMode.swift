@@ -330,7 +330,7 @@ extension AppModel {
     }
 
     /// Makes the looping video with these choices: the director plans (unless its plan is given), then each scene's picture and clip, then the preview.
-    /// Pause waits after the step in progress (a clip HeyGen is making is finished first); the scenes still to come can be rewritten while paused.
+    /// Pause waits after the step in progress (a clip TBC Mischief 2 is making is finished first); the scenes still to come can be rewritten while paused.
     func loopAuto(_ c: DirectorChoices, treatment: LoopTreatment?, direction: String = "") {
         guard let d = loopDir else { return }
         config = Config.load()
@@ -379,8 +379,8 @@ extension AppModel {
                 if k == 0 { try await LoopVideo.makePicture(&q, dir: d, config: cfg) } else { q.sceneDrawn = nil; try await LoopVideo.makeNextPicture(&q, dir: d, config: cfg) }
                 await phase("Automatic: looking at what should move in \(n)…")
                 await LoopVideo.refreshMotion(&q, dir: d, config: cfg)
-                try await self?.directorCheckpoint("Scene \(k + 1) of \(scenesToMake.count): the loop clip (HeyGen, a few minutes)")
-                await phase("Automatic: HeyGen is making the clip for \(n) (a few minutes)…")
+                try await self?.directorCheckpoint("Scene \(k + 1) of \(scenesToMake.count): the loop clip (TBC Mischief 2, a few minutes)")
+                await phase("Automatic: TBC Mischief 2 is making the clip for \(n) (a few minutes)…")
                 try await LoopVideo.makeClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = "Automatic, \(n): " + ph } }
                 if let c = q.clip { made.append(c) }
                 LoopVideo.save(q, d)

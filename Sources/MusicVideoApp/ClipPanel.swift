@@ -1,4 +1,4 @@
-// Under a picture: choose Ken Burns (the default) or a HeyGen video clip, make clips (one, or the whole section back to back), and watch each one.
+// Under a picture: choose Ken Burns (the default) or a TBC Mischief 2 video clip, make clips (one, or the whole section back to back), and watch each one.
 import SwiftUI
 import AVKit
 import MVCore
@@ -23,11 +23,13 @@ struct ClipPlayer: View {
 struct ClipFirstFrameView: View {
     let file: URL?
     let sharp: Bool
+    var isLoop: Bool = false
     @State private var image: NSImage?
     var body: some View {
-        DisclosureGroup("First frame sent to HeyGen") {
-            if let image { Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: 360).accessibilityLabel("Exact first-frame crop") }
-            Text("A new single clip starts with this crop. Continuing a chain starts from the preceding clip's last frame.").font(.caption).foregroundStyle(.secondary)
+        DisclosureGroup(isLoop ? "First & last frame sent to TBC Mischief 2" : "First frame sent to TBC Mischief 2") {
+            if let image { Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: 360).accessibilityLabel(isLoop ? "Exact first and last frame crop" : "Exact first-frame crop") }
+            Text(isLoop ? "Both the opening and closing frames are anchored to this exact crop so TBC Mischief 2 returns to the start for a seamless loop."
+                        : "A new single clip starts with this crop. Continuing a chain starts from the preceding clip's last frame.").font(.caption).foregroundStyle(.secondary)
         }
         .help("Inspect the actual cropped picture before placing a paid order.")
         .task(id: (file?.path ?? "") + String(sharp)) {
@@ -90,8 +92,8 @@ struct ClipPanel: View {
         let l = model.clipSeconds(section: section, chain: chain)
         let cr = model.openRouterCredits.map { " Your OpenRouter credit: \(OpenRouter.formatCredits($0))." } ?? ""
         let note = model.clipAdviceNote
-        return (chain ? "\(l.count) clip\(l.count == 1 ? "" : "s") (\(l.map { "\($0) s" }.joined(separator: " + "))) at HeyGen's list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second. Each clip starts on the last frame of the one before, and you watch each one before the next is made.\(cr)"
-                     : sec.clipOptions.durationExplanation + " A \(l.first ?? 0)-second clip starting from this picture, at HeyGen's list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second.\(cr) The real billed cost is shown after it finishes.") + note
+        return (chain ? "\(l.count) clip\(l.count == 1 ? "" : "s") (\(l.map { "\($0) s" }.joined(separator: " + "))) at TBC Mischief 2's list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second. Each clip starts on the last frame of the one before, and you watch each one before the next is made.\(cr)"
+                     : sec.clipOptions.durationExplanation + " A \(l.first ?? 0)-second clip starting from this picture, at TBC Mischief 2's list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second.\(cr) The real billed cost is shown after it finishes.") + note
     }
 
     var clipOptions: some View {
@@ -103,7 +105,7 @@ struct ClipPanel: View {
             Picker("Clip quality", selection: Binding(get: { sec.clipOptions.sharp }, set: { sharp in model.setClipOptions(section: section, seconds: sec.clipOptions.seconds, sharp: sharp, repeatClip: sec.repeatClips) })) {
                 Text("Standard 768p").tag(false); Text("Sharp 2K").tag(true)
             }.pickerStyle(.segmented).frame(maxWidth: 350).disabled(job != nil)
-                .help("Sharp requests 2K from HeyGen. Quality affects the next order, not clips already made.")
+                .help("Quality affects the next order, not clips already made (TBC Mischief 2 renders at 768p).")
             Toggle("Repeat the clip until this section ends", isOn: Binding(get: { sec.repeatClips }, set: { on in model.setClipOptions(section: section, seconds: sec.clipOptions.seconds, sharp: sec.clipOptions.sharp, repeatClip: on) }))
                 .disabled(sec.clips.count > 1 || job != nil).help("Blends the end into the beginning. The overlap makes each repeat shorter than the source range.")
             SharpenClipsRow(isOn: Binding(get: { model.plan?.sharpenClips ?? true }, set: { v in model.editSong { $0.sharpenClips = v } }), disabled: job != nil)
@@ -140,7 +142,7 @@ struct ClipPanel: View {
                         .help("Covers the whole section with back-to-back clips, each starting on the last frame of the one before. You watch each clip before the next is made.")
                 }
             }
-            Text("Ken Burns stays unless you choose video. Prices are HeyGen's list price; the real cost is shown afterwards.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Ken Burns stays unless you choose video. Prices are TBC Mischief 2's list price; the real cost is shown afterwards.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -206,7 +208,7 @@ struct ClipPanel: View {
                 ProgressView().controlSize(.small)
                 Text((j.chain ? "Clip \(j.index + 1) of \(j.secondsList.count): " : "") + j.phase).font(.callout)
                 Spacer()
-                Button("Stop") { model.cancelClipJob() }.help("Stops. A clip that is already being made is still charged by HeyGen; finished clips are kept.")
+                Button("Stop") { model.cancelClipJob() }.help("Stops. A clip that is already being made is still charged by TBC Mischief 2; finished clips are kept.")
             }
         }
     }

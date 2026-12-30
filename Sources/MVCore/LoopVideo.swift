@@ -1,7 +1,7 @@
 // Looping long music video: one song (any length) and one 15-second scene that loops seamlessly, made into a video of 10 minutes to 12 hours (study music).
 //
 //   • the picture: drawn from your scene idea (or your own picture)            → the first frame of the clip
-//   • the clip: one HeyGen clip with a locked-off camera and gentle, cyclical motion; its end blends into its start, so it repeats without a seam
+//   • the clip: one TBC Mischief 2 clip with a locked-off still frame and gentle, cyclical motion; its first and last frames are anchored to the same picture so it repeats without a seam
 //   • the song: silence trimmed at both ends, its last seconds blended into its beginning, so it repeats without a gap
 //   • the video: a title screen that fades into the loop, the loop for hours, a fade-out at the very end
 //
@@ -173,7 +173,7 @@ public struct LoopProject: Codable, Equatable {
     public var kenBurnsPaths: [String: LoopVideo.KenBurnsPath] = [:]     // each picture's own slow pan and zoom (its points), kept per picture so every scene has its own
     public var cameraShots: [String: CameraShot] = [:]     // each picture's camera move made with the camera director (kenBurnsPaths is still written beside it, for older copies of the app)
     public var stillClouds = false               // the clip's instructions freeze the clouds and the sky (no billowing, no drifting)
-    public var pendingJob: String?              // a HeyGen job that was paid for but not collected yet (the app was closed)
+    public var pendingJob: String?              // a video clip job that was paid for but not collected yet (the app was closed)
     public var hours = 1.0
     public var imagesUSD = 0.0, videoUSD = 0.0, pictureCount = 0
     public var output: String?                  // the last long video made (full path)
@@ -658,17 +658,16 @@ public enum LoopVideo {
         try saveMediaResult(p, startedFrom: taskBase, dir: dir)
     }
 
-    /// The clip brief, written the way HeyGen recommends for its model: long and in labelled parts (camera, setting, look, light, action, exclusions,
-    /// audio), sent word for word (its prompt rewriting off). The picture is the literal first frame, so the words go on what moves, what must not,
-    /// and what must never happen; "no …" clauses are followed closely. A camera and lens are named only for photographic looks (on a painting they
-    /// would pull it towards a photo).
+    /// The clip brief for a locked-off still-frame cinemagraph (TBC Mischief 2 with `first_frame == last_frame`).
+    /// Keeps every framing/element/colour anchor exact, front-loads the stationary tripod frame (no "cinema camera" wording that biases video models toward pan/tilt),
+    /// and forbids pan, tilt, zoom, drift, and cuts while describing only gentle in-place motion.
     public static func clipPrompt(scene: String, motion: String = "", style: String = "", seconds: Int = 15, stillClouds: Bool = false) -> String {
         let m = motion.trimmingCharacters(in: CharacterSet(charactersIn: " \n.")), sc = scene.trimmingCharacters(in: .whitespacesAndNewlines)
         let st = StylePreset.withoutLighting(style).trimmingCharacters(in: CharacterSet(charactersIn: " \n."))
         let photographic = ["photo", "realistic", "cinematic", "35mm", "film still", "documentary", "live-action", "live action"].contains { st.lowercased().contains($0) }
         let moving = stillClouds ? "water, waves, foliage and smoke" : "water, waves, clouds, foliage and smoke"
         return [
-            "Camera: " + (photographic ? "Shot on a large-format cinema camera with a 35mm lens at T4, locked off on a heavy tripod. " : "") +
+            "Still frame cinemagraph — every edge, corner, horizon and background stays frozen in the exact pixel position of the first frame for the entire clip. Only the moving elements inside the frame animate gently in place. " +
                 "Static locked camera: the camera stands at one fixed point and the frame never moves. The camera does not move at all for the whole clip: no travelling, no flying, no dolly, no drone, no moving forward, no pan, no tilt, no zoom, no push-in, no drift, no shake.",
             "Setting: " + (sc.isEmpty ? "the scene in the first frame." : sc + (sc.hasSuffix(".") ? "" : ".")) +
                 " The first frame is the finished picture: keep its composition, framing and every object exactly where they are.",
@@ -682,8 +681,8 @@ public enum LoopVideo {
                 (stillClouds ? "The clouds and the sky stay completely still and frozen for the whole clip: no billowing, no drifting, no sliding, no reshaping." : "Clouds keep their places and only billow softly; they never slide across the sky.") + " " +
                 "Anything that turns or flows (a water wheel, a waterfall, a stream) keeps the same direction and speed the whole time and never reverses. " +
                 "People and animals only move a little in place. A bird, animal or person that travels or flies stays in place (it hovers, perches, shifts its weight or flaps where it is) and never crosses the picture. Everything else stays perfectly still. " +
-                "The camera stays static and locked from the first second to the last: it never travels, flies, dollies, drifts or moves forward. The last second looks like the first.",
-            "Exclusions: one continuous shot with no visible edit. Static locked camera, no camera movement of any kind: no travelling, no flying, no dolly, no drone, no moving forward, no zoom, no pan, no shake. No cuts, no mirror flip, no change of scene, no morphing, no new objects, nothing entering or leaving the frame, no people or animals appearing, no text, logos or lettering. One subject only: a single bird, animal or person appears once, with no duplicates, no ghosted or doubled copies, no double heads, wings or limbs, and no second image of it, and no reflection that turns into an object; no motion trails and no see-through echoes." +
+                "The camera stays static and locked from the first second to the last: it never travels, flies, dollies, drifts or moves forward. Never pan, never tilt, never zoom, never rotate. The last second looks like the first.",
+            "Exclusions: one continuous shot with no visible edit. Static locked camera, no camera movement of any kind: no travelling, no flying, no dolly, no drone, no moving forward, no zoom, no pan, no tilt, no rotation, no shake. No cuts, no mirror flip, no change of scene, no morphing, no new objects, nothing entering or leaving the frame, no people or animals appearing, no text, logos or lettering. One subject only: a single bird, animal or person appears once, with no duplicates, no ghosted or doubled copies, no double heads, wings or limbs, and no second image of it, and no reflection that turns into an object; no motion trails and no see-through echoes." +
                 (stillClouds ? " No moving clouds, no drifting sky." : ""),
             "Audio: quiet natural ambience of the scene only. No music, no dialogue.",
         ].joined(separator: "\n")
@@ -817,7 +816,7 @@ public enum LoopVideo {
                     notes.append("The paid loop clip has been collected and is now in use.")
                 } catch { notes.append("The paid job is kept for recovery: " + error.localizedDescription) }
             case .failed:
-                do { try removeLoopJob(job.id, dir: dir); notes.append("A pending loop clip failed at HeyGen. Check OpenRouter activity before ordering again.") } catch { notes.append(error.localizedDescription) }
+                do { try removeLoopJob(job.id, dir: dir); notes.append("A pending loop clip failed at TBC Mischief 2. Check OpenRouter activity before ordering again.") } catch { notes.append(error.localizedDescription) }
             case .running: notes.append("A paid loop clip is still being made. Open this project again to collect it.")
             case .unknown: notes.append("A paid loop clip could not be checked yet. Its recovery record is kept.")
             }

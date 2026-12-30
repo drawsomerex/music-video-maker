@@ -4,6 +4,9 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+- **Still-frame cinemagraph prompt for Looping Video clips:** removed the old `"cinema camera"` framing that could induce pan/tilt motion, front-loaded the locked-off stationary frame instruction, and explicitly forbade pan, tilt, zoom, and rotation so only gentle in-place elements animate.
+- **Updated all remaining "HeyGen" labels to TBC Mischief 2** across Looping Videos, Music Videos, progress banners, confirmation dialogs, tooltips, and the Help guide.
+- **Looping Video "First & last frame" label:** updated the preview disclosure in the Loop Clip card (both Original Design and New Design) to **"First & last frame sent to TBC Mischief 2"** explaining that both opening and closing frames are anchored to the picture for a seamless loop.
 
 ## [2.0.22] - 2026-12-30
 - **Optional pre-run direction sheet for "Direct for me":** clicking **Direct it for me** / **Make it all automatically** / **Direct the rest** in either Music Videos or Looping Videos (both designs) now opens a lightweight optional sheet where you can press Enter immediately to run as before, or first:

@@ -1,4 +1,4 @@
-// "Sharpen video clips": while a video is being made, every picture of a HeyGen / loop clip is enlarged one at a time before it is drawn
+// "Sharpen video clips": while a video is being made, every picture of an AI / loop clip is enlarged one at a time before it is drawn
 // (the clip file on disk is never changed, and nothing is kept except the few pictures being drawn).
 //
 // Chosen by measurement (M1 Pro, 768p clip, 96 pictures; see CHANGELOG and the benchmark notes):

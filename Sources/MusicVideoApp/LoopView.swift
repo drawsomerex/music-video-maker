@@ -37,7 +37,7 @@ struct LoopView: View {
     @State private var pictureTargeted = false
     @State private var clipTargeted = false
     @State private var showTrim = false
-    @State private var moveStyle = 0                // the scene's clip: 0 a moving loop (HeyGen), 1 slow pan and zoom (Ken Burns), 2 a still picture
+    @State private var moveStyle = 0                // the scene's clip: 0 a moving loop (TBC Mischief 2), 1 slow pan and zoom (Ken Burns), 2 a still picture
     @State private var showSubject = false
     @State private var confirmAddScene = false
     @State private var showLyria = false
@@ -415,12 +415,12 @@ struct LoopView: View {
 
     // MARK: 3 clip
     var clipCard: some View {
-        card(3, "The loop clip", "A short clip made by HeyGen from the picture: a still camera with gentle, repeating motion. Its end blends into its start, so it loops without a seam.") {
+        card(3, "The loop clip", "A short clip made by TBC Mischief 2 from the picture: a still frame with gentle, repeating motion. Its first and last frames match, so it loops without a seam.") {
             VStack(alignment: .leading, spacing: 10) {
                 choice("Movement", selection: $moveStyle) {
                     Text("Moving loop").tag(0); Text("Camera move").tag(1); Text("Still").tag(2)
                 }.disabled(working)
-                    .help("How this scene moves. Every scene can move in its own way, so one video can mix them. A moving loop is made by HeyGen (it costs a little). A camera move on the picture (the Ken Burns effect: a slow pan, zoom, drift or 3D float) and a still picture are free, made on this Mac in seconds.")
+                    .help("How this scene moves. Every scene can move in its own way, so one video can mix them. A moving loop is made by TBC Mischief 2 (it costs a little). A camera move on the picture (the Ken Burns effect: a slow pan, zoom, drift or 3D float) and a still picture are free, made on this Mac in seconds.")
                 Text(moveStyle == 0 ? "A moving loop: gentle repeating motion (water, light, weather) made from the picture. You see the price first."
                      : moveStyle == 1 ? "Camera move (Ken Burns): the camera glides across your picture, and you watch it live below. It repeats without a seam. Free, made on this Mac."
                      : "Still: the picture stays perfectly still. Free and instant.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -435,11 +435,11 @@ struct LoopView: View {
                     Text("Standard 768p → 1080p (≈ \(OpenRouter.formatUSD(LoopVideo.clipPrice(sharp: false, perSecond768: model.videoPricePerSecond, seconds: p.clipLength))))").tag(false)
                     Text("Sharp 2K → 1080p (≈ \(OpenRouter.formatUSD(LoopVideo.clipPrice(sharp: true, perSecond768: model.videoPricePerSecond, seconds: p.clipLength))))").tag(true)
                 }
-                    .help("HeyGen makes clips at 768p or 2K (it has no 1080p setting). Prices are HeyGen's list estimates; the actual billed cost is shown afterwards.")
+                    .help("TBC Mischief 2 makes clips at 768p. Prices are list estimates; the actual billed cost is shown afterwards.")
                 Text("Either way the long video is 1080p. Standard is made at 768p and scaled up, so it's a little soft; Sharp is made at 2K and scaled down, so it has full 1080p detail.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 SharpenClipsRow(isOn: bind(\.sharpenClips), disabled: working)
-                ClipFirstFrameView(file: model.loopFile(p.picture), sharp: p.sharpClip)
+                ClipFirstFrameView(file: model.loopFile(p.picture), sharp: p.sharpClip, isLoop: true)
                 }
                 HStack(alignment: .top, spacing: 14) {
                     if part != .sceneClip { clipWell }      // the New Design's Scenes stage shows the loop on its canvas
@@ -451,7 +451,7 @@ Button { model.checkClipsThen([ClipRisk.Item(label: "This scene", idea: p.scene,
 }
 if moveStyle == 1 {
 Button { model.loopUseKenBurns() } label: { Label("Make the camera move clip (free)", systemImage: "camera.viewfinder") }.buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
-                            .help("Makes the clip you see in the live preview, on this Mac: free, and about as long as the move itself (a minute or so for a long one). It loops without a seam (no HeyGen order).")
+                            .help("Makes the clip you see in the live preview, on this Mac: free, and about as long as the move itself (a minute or so for a long one). It loops without a seam (no paid video order).")
 }
 if moveStyle == 2 {
 Button { model.loopUseStill() } label: { Label("Use the picture as a still (free)", systemImage: "photo") }.buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
@@ -585,7 +585,7 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
             Button("Add it (≈ \(OpenRouter.formatUSD(model.loopAddScenePrice)))") { model.loopAddScene() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The app draws the next picture (about \(OpenRouter.formatUSD(model.perImageCostUSD))), then HeyGen makes its chosen-length clip (about \(OpenRouter.formatUSD(model.loopClipPrice)) at list price). It takes a few minutes; you can keep working. The new scene joins the video automatically.")
+            Text("The app draws the next picture (about \(OpenRouter.formatUSD(model.perImageCostUSD))), then TBC Mischief 2 makes its chosen-length clip (about \(OpenRouter.formatUSD(model.loopClipPrice)) at list price). It takes a few minutes; you can keep working. The new scene joins the video automatically.")
         }
     }
 
@@ -620,7 +620,7 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
     var loopClipConfirmation: String {
         let quality = p.sharpClip ? "Sharp: made at 2K" : "Standard: made at 768p"
         let credit = model.openRouterCredits.map { " Your credit: " + OpenRouter.formatCredits($0) + "." } ?? ""
-        return ClipOptions(seconds: p.clipLength).durationExplanation + " " + quality + ", at HeyGen's list price." + credit + " It takes a few minutes; you can keep working." + model.clipAdviceNote
+        return ClipOptions(seconds: p.clipLength).durationExplanation + " " + quality + ", at TBC Mischief 2's list price." + credit + " It takes a few minutes; you can keep working." + model.clipAdviceNote
     }
 
     var clipStrip: some View {

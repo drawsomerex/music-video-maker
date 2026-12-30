@@ -18,7 +18,7 @@ struct ClipJob {
     var noWait = false                // bulk run: use each clip as soon as it arrives
     var bulk: (n: Int, of: Int)? = nil
     var started = Date()              // when the clip being made now was ordered
-    /// HeyGen does not report progress, so the bar is an estimate: it fills toward about 95 % over the typical time for this clip length, then jumps to 100 % when the clip arrives.
+    /// TBC Mischief 2 does not report progress, so the bar is an estimate: it fills toward about 95 % over the typical time for this clip length, then jumps to 100 % when the clip arrives.
     func estimatedFraction(now: Date) -> Double {
         let seconds = Double(secondsList.indices.contains(index) ? secondsList[index] : 10)
         let typical = 60 + 12 * seconds

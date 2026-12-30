@@ -56,7 +56,7 @@ struct TaskBanners: View {
                     }.padding(.horizontal, 20).padding(.vertical, 8)
                 } else {
                     BannerRow(title: j.bulk.map { "Making video clips — picture \($0.n) of \($0.of)" } ?? ("Making a video clip" + (j.chain ? " — clip \(j.index + 1) of \(j.secondsList.count)" : "")), detail: j.phase, fraction: j.estimatedFraction(now: Date()), estimated: true, started: j.started,
-                              cancelHelp: "Stops. A clip that is already being made is still charged by HeyGen; finished clips are kept.", cancel: { model.cancelClipJob() })
+                              cancelHelp: "Stops. A clip that is already being made is still charged by TBC Mischief 2; finished clips are kept.", cancel: { model.cancelClipJob() })
                 }
                 Divider()
             }
@@ -69,7 +69,7 @@ struct TaskBanners: View {
             }
             if let j = model.loopJob {
                 BannerRow(title: j.title.replacingOccurrences(of: "…", with: ""), detail: j.phase.isEmpty ? nil : j.phase, fraction: j.fraction(now: Date()), estimated: j.progress == nil, started: j.started,
-                          cancelHelp: "Stops this step. A clip that HeyGen is already making is still charged; it is collected the next time you open this looping video.", cancel: { model.cancelLoopJob() })
+                          cancelHelp: "Stops this step. A clip that TBC Mischief 2 is already making is still charged; it is collected the next time you open this looping video.", cancel: { model.cancelLoopJob() })
                 Divider()
             }
             if let sp = model.shortProgress {
