@@ -4,6 +4,8 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+
+## [2.0.19] - 2026-12-30
 - **Export without music or swap in different audio (with live previews):** plan a Music Video or Looping Video from a song so the scenes and pacing match it, then uncheck **Include input song audio** to export a clean, silent (or ambient-only) video — or click **Use different audio…** to drop in a different MP3, WAV, or M4A track right inside the app. Both options work live in **Previews**, **Full Export**, and **Shorts** across both Original Design and New Design while keeping your original song and scene timings untouched.
 - **Opening title card defaults to off (make your own):** new Music Videos now start straight into Scene 1 with no auto-drawn title card text baked onto frame 1, and don't count the skipped title card slot as a missing picture. Turn **Opening title card** back on anytime in **Export**, **Preview**, or **More** (older saved projects keep their opening title card unchanged).
 - **Live Preview export bar & Export-screen Preview button:** toggle **Opening title card**, **Captions**, **Song audio**, or swap **Different audio…** directly inside the Preview sheet (both designs) and watch/listen to the exact export immediately, plus a new **Preview** button on Stage 4 Export in the New Design.
