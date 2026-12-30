@@ -4,6 +4,8 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+
+## [2.0.21] - 2026-12-30
 - **Faster Looping Video exports (3–8× faster on long videos):**
   - **Seamless 5-minute ambient super-loop:** exports longer than 6 minutes now pre-render one seamless crossfaded ambient audio super-loop once instead of running sample-by-sample Swift DSP for up to 12 hours (~99% less DSP work).
   - **Dedicated video & audio queues with 1-second audio buffers:** replaced the single serial `while` + `1 ms` sleep polling loop with parallel `requestMediaDataWhenReady` queues, pre-encoded transition pieces, and 48,000-frame audio buffers (10× fewer allocations).
