@@ -798,9 +798,21 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.03)))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.18)))
-                let need = LoopVideo.estimatedBytes(seconds: model.loopPlan?.total ?? p.hours * 3600) * (p.songVideos && p.tracks.count > 1 ? 2 : 1), out = model.loopOutputURL(p)
+                let outH = (p.exportHeight >= 2160) ? 2160 : 1080
+                let need = LoopVideo.estimatedBytes(seconds: model.loopPlan?.total ?? p.hours * 3600, height: outH, hevc: p.exportHEVC) * (p.songVideos && p.tracks.count > 1 ? 2 : 1), out = model.loopOutputURL(p)
                 let free = LoopVideo.freeBytes(at: out.deletingLastPathComponent())
-                Text("1080p · about \(ByteCountFormatter.string(fromByteCount: need, countStyle: .file))" + (free.map { " · \(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)) free on this disk" } ?? "") + ". Saved as “\(out.lastPathComponent)”.")
+                HStack(spacing: 12) {
+                    Text("Quality").font(.callout.weight(.semibold))
+                    Picker("", selection: bind(\.exportHeight)) {
+                        Text("1080p HD").tag(1080)
+                        Text("4K UHD").tag(2160)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                    Toggle("Smaller file (HEVC)", isOn: bind(\.exportHEVC))
+                        .toggleStyle(.checkbox)
+                        .help("Uses Apple Silicon hardware HEVC (hvc1) — about 40–50% smaller files at crisp quality. Plays natively on YouTube, QuickTime, iPhone & Windows.")
+                    Spacer(minLength: 0)
+                }
+                Text("\(outH == 2160 ? "4K" : "1080p") \(p.exportHEVC ? "HEVC" : "H.264") · about \(ByteCountFormatter.string(fromByteCount: need, countStyle: .file))" + (free.map { " · \(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)) free on this disk" } ?? "") + ". Saved as “\(out.lastPathComponent)”.")
                     .font(.callout).foregroundStyle((free ?? .max) < need + 2_000_000_000 ? .orange : .secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     Menu {

@@ -610,7 +610,9 @@ extension AppModel {
             var q = p
             let weight = songsOnly ? 0.0 : (withSongs ? 0.5 : 1.0)
             if !songsOnly {
-                try await LoopVideo.render(p, dir: d, output: out) { ph, f in Task { @MainActor in self?.loopJob?.phase = ph; self?.loopJob?.progress = f * weight * 0.98 } }
+                let outH = (p.exportHeight >= 2160) ? 2160 : 1080
+                let outW = outH * 16 / 9
+                try await LoopVideo.render(p, dir: d, output: out, W: outW, H: outH, hevc: p.exportHEVC) { ph, f in Task { @MainActor in self?.loopJob?.phase = ph; self?.loopJob?.progress = f * weight * 0.98 } }
                 q.output = out.path
                 await MainActor.run { self?.loopJob?.phase = "Writing the YouTube thumbnail and description…"; self?.loopJob?.progress = weight * 0.99 }
                 try? await LoopVideo.makeYouTubeFiles(&q, dir: d, video: out, config: Config.load())

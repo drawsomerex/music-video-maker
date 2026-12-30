@@ -52,9 +52,10 @@ final class UpscaleTests: XCTestCase {
         let none = ClipUpscale.Capabilities(macOS26: true, lowLatencyFactors: { _, _ in [] })
         if case .lanczos(let w, let h) = ClipUpscale.choose(srcW: 1366, srcH: 768, targetLong: 1920, enabled: true, caps: none) { XCTAssertEqual(w, 1920); XCTAssertEqual(h, 1080) } else { XCTFail("expected Lanczos") }
     }
-    func testOlderMacUsesLanczosAndNeverMoreThanTwoTimes() {
-        if case .lanczos(let w, _) = ClipUpscale.choose(srcW: 1366, srcH: 768, targetLong: 3840, enabled: true, caps: mac15) { XCTAssertEqual(w, 2732) } else { XCTFail() }
+    func testOlderMacUsesLanczosUpToTwoTimesFor1080pAndFourTimesFor4K() {
+        if case .lanczos(let w, _) = ClipUpscale.choose(srcW: 1366, srcH: 768, targetLong: 3840, enabled: true, caps: mac15) { XCTAssertEqual(w, 3840) } else { XCTFail() }
         if case .lanczos(let w, let h) = ClipUpscale.choose(srcW: 960, srcH: 540, targetLong: 1920, enabled: true, caps: mac15) { XCTAssertEqual(w, 1920); XCTAssertEqual(h, 1080) } else { XCTFail() }
+        if case .lanczos(let w, _) = ClipUpscale.choose(srcW: 640, srcH: 360, targetLong: 1920, enabled: true, caps: mac15) { XCTAssertEqual(w, 1280) } else { XCTFail() }
     }
     func testTallFramesNeedTheHeightTimesSixteenNinths() {
         XCTAssertEqual(ClipUpscale.targetLong(renderWidth: 1080, renderHeight: 1920), 3413)

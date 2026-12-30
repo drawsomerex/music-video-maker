@@ -49,13 +49,16 @@ public enum ClipUpscale {
         let long = max(srcW, srcH)
         guard long < targetLong else { return .none }              // already as big as it will be shown
         if caps.macOS26 {
-            if caps.lowLatencyFactors(srcW, srcH).contains(2) { return .lowLatency2x(preWidth: srcW, preHeight: srcH) }
-            // too big for the 2× scaler: reduce it until it fits (960 wide is its limit for 16:9)
-            let k = 960.0 / Double(long)
-            let w = even(Double(srcW) * k), h = even(Double(srcH) * k)
-            if caps.lowLatencyFactors(w, h).contains(2) { return .lowLatency2x(preWidth: w, preHeight: h) }
+            // For 1080p/2K targets use Apple's 2× low-latency scaler when it reaches the target; for 4K targets allow Lanczos to hit full width cleanly.
+            if targetLong <= 2560 {
+                if caps.lowLatencyFactors(srcW, srcH).contains(2) { return .lowLatency2x(preWidth: srcW, preHeight: srcH) }
+                let k = 960.0 / Double(long)
+                let w = even(Double(srcW) * k), h = even(Double(srcH) * k)
+                if caps.lowLatencyFactors(w, h).contains(2) { return .lowLatency2x(preWidth: w, preHeight: h) }
+            }
         }
-        let k = min(2.0, Double(targetLong) / Double(long))
+        let maxFactor = targetLong >= 3000 ? 4.0 : 2.0
+        let k = min(maxFactor, Double(targetLong) / Double(long))
         return .lanczos(outWidth: even(Double(srcW) * k), outHeight: even(Double(srcH) * k))
     }
 

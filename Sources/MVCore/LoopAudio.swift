@@ -356,16 +356,30 @@ public enum LoopAudio {
         let urls: [URL]
         let plan: Plan
         private let ambientRenderer: AmbientRenderer?
+        private let ambientLoopPCM: [Float]?
+        private let ambientLoopFrames: Int
         private let musicScale: Float
         private var cache: [(key: String, samples: [Float])] = []  // trimmed songs (by song and part), most recent last
         private var next = 0                                       // first play that may still sound
         public init(urls: [URL], plan: Plan, ambient: AmbientMix? = nil, seed: UInt64 = 0xA1B2_C3D4_E5F6_0719) {
             self.urls = urls; self.plan = plan
             if let amb = ambient, amb.isActive {
-                self.ambientRenderer = AmbientRenderer(mix: amb, seed: seed)
                 self.musicScale = Float(amb.musicVolume)
+                // For exports longer than 6 min, pre-render one seamless 5-min ambient super-loop (eliminates ~99% of DSP on 12h videos).
+                if plan.total > 360 {
+                    let loop = AmbientRenderer.renderSeamlessSuperLoop(mix: amb, seconds: 300, seed: seed)
+                    self.ambientLoopPCM = loop
+                    self.ambientLoopFrames = loop.count / 2
+                    self.ambientRenderer = nil
+                } else {
+                    self.ambientLoopPCM = nil
+                    self.ambientLoopFrames = 0
+                    self.ambientRenderer = AmbientRenderer(mix: amb, seed: seed)
+                }
             } else {
                 self.ambientRenderer = nil
+                self.ambientLoopPCM = nil
+                self.ambientLoopFrames = 0
                 self.musicScale = 1.0
             }
         }
@@ -403,18 +417,31 @@ public enum LoopAudio {
                     out[(f - start) * 2] += s[j * 2] * w; out[(f - start) * 2 + 1] += s[j * 2 + 1] * w
                 }
             }
-            if let amb = ambientRenderer {
-                let applyEndFade = plan.total <= plan.songsEnd + 0.001
+            let applyEndFade = plan.total <= plan.songsEnd + 0.001
+            if let loop = ambientLoopPCM, ambientLoopFrames > 0 {
+                let lf = ambientLoopFrames
+                if applyEndFade {
+                    for f in 0..<count {
+                        let idx = ((start + f) % lf) * 2
+                        let w = Float(cos(plan.endingFade(at: Double(start + f) / r) * .pi / 2))
+                        out[f * 2] = (out[f * 2] + loop[idx]) * w
+                        out[f * 2 + 1] = (out[f * 2 + 1] + loop[idx + 1]) * w
+                    }
+                } else {
+                    for f in 0..<count {
+                        let idx = ((start + f) % lf) * 2
+                        out[f * 2] += loop[idx]
+                        out[f * 2 + 1] += loop[idx + 1]
+                    }
+                }
+            } else if let amb = ambientRenderer {
                 amb.fill(&out, count: count, addToExisting: true, fadeOutMultiplier: applyEndFade ? { f in
                     Float(cos(self.plan.endingFade(at: Double(start + f) / r) * .pi / 2))
                 } : nil)
-            }
-            if plan.total <= plan.songsEnd + 0.001 {
-                if ambientRenderer == nil {
-                    for f in 0..<count {
-                        let weight = Float(cos(plan.endingFade(at: Double(start + f) / r) * .pi / 2))
-                        out[f * 2] *= weight; out[f * 2 + 1] *= weight
-                    }
+            } else if applyEndFade {
+                for f in 0..<count {
+                    let weight = Float(cos(plan.endingFade(at: Double(start + f) / r) * .pi / 2))
+                    out[f * 2] *= weight; out[f * 2 + 1] *= weight
                 }
             }
             // safety limiter: a raised song or an overlap never clips

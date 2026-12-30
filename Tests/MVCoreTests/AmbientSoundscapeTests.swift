@@ -313,4 +313,58 @@ final class AmbientSoundscapeTests: XCTestCase {
         XCTAssertEqual(OpenRouterVideo.clipSeconds(forSectionSeconds: 14), 15)
         XCTAssertEqual(OpenRouterVideo.clipSeconds(forSectionSeconds: 30), 15)
     }
+
+    func testLoopVideo4KHEVCBitratesAndBackwardCompatibleDecode() throws {
+        // 1080p vs 4K and H.264 vs HEVC target bitrates
+        XCTAssertEqual(LoopVideo.targetBitrate(height: 1080, hevc: false), 3_500_000)
+        XCTAssertEqual(LoopVideo.targetBitrate(height: 1080, hevc: true), 2_500_000)
+        XCTAssertEqual(LoopVideo.targetBitrate(height: 2160, hevc: false), 16_000_000)
+        XCTAssertEqual(LoopVideo.targetBitrate(height: 2160, hevc: true), 10_000_000)
+
+        // Estimated sizes scale monotonically with resolution and codec
+        let s1080h264 = LoopVideo.estimatedBytes(hours: 1, height: 1080, hevc: false)
+        let s1080hevc = LoopVideo.estimatedBytes(hours: 1, height: 1080, hevc: true)
+        let s4khevc = LoopVideo.estimatedBytes(hours: 1, height: 2160, hevc: true)
+        let s4kh264 = LoopVideo.estimatedBytes(hours: 1, height: 2160, hevc: false)
+        XCTAssertLessThan(s1080hevc, s1080h264)
+        XCTAssertLessThan(s1080h264, s4khevc)
+        XCTAssertLessThan(s4khevc, s4kh264)
+
+        // Legacy LoopProject JSON missing exportHeight/exportHEVC decodes safely to 1080p H.264
+        var p = LoopProject()
+        p.title = "Legacy Loop"
+        p.exportHeight = 2160
+        p.exportHEVC = true
+        var dict = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(p)) as? [String: Any])
+        dict.removeValue(forKey: "exportHeight")
+        dict.removeValue(forKey: "exportHEVC")
+        let legacy = try JSONDecoder().decode(LoopProject.self, from: JSONSerialization.data(withJSONObject: dict))
+        XCTAssertEqual(legacy.exportHeight, 1080)
+        XCTAssertFalse(legacy.exportHEVC)
+
+        // 4K target on macOS 26 bypasses 2× low-latency cap to hit full 4K via Lanczos
+        let mac26Caps = ClipUpscale.Capabilities(macOS26: true, lowLatencyFactors: { w, h in (w <= 960 && h <= 960) ? [2] : [] })
+        if case .lanczos(let w, let h) = ClipUpscale.choose(srcW: 1366, srcH: 768, targetLong: 3840, enabled: true, caps: mac26Caps) {
+            XCTAssertEqual(w, 3840)
+            XCTAssertEqual(h, 2158)
+        } else {
+            XCTFail("Expected Lanczos up to full 4K width when targetLong == 3840")
+        }
+    }
+
+    func testSeamlessSuperLoopProducesExactFiniteNonSilentPCM() {
+        var mix = AmbientMix()
+        mix.levels["rec_waterfall"] = 70
+        mix.levels["dsp_brown"] = 40
+        mix.smartAntiLoop = true
+
+        let pcm = AmbientRenderer.renderSeamlessSuperLoop(mix: mix, seconds: 10, seed: 777)
+        XCTAssertEqual(pcm.count, 10 * 48_000 * 2)
+        var maxAmp: Float = 0
+        for s in pcm {
+            XCTAssertTrue(s.isFinite)
+            maxAmp = max(maxAmp, abs(s))
+        }
+        XCTAssertGreaterThan(maxAmp, 0.01)
+    }
 }

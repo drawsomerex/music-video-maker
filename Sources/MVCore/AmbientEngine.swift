@@ -1186,6 +1186,61 @@ public final class AmbientRenderer: @unchecked Sendable {
     public static func exportSeamlessWav(mix: AmbientMix, seconds: Int, to url: URL) throws {
         try exportAudio(mix: mix, seconds: seconds, format: .wav, ending: .seamlessLoop, to: url)
     }
+
+    /// Pre-renders a seamless stereo 48 kHz interleaved Float32 super-loop (default 300 s = 5 min, ~115 MB RAM).
+    /// Used by long looping video exports so hours of audio don't rerun sample-by-sample Swift DSP.
+    public static func renderSeamlessSuperLoop(mix: AmbientMix, seconds: Int = 300, seed: UInt64 = 0xA1B2_C3D4_E5F6_0719) -> [Float] {
+        let secs = max(10, min(600, seconds))
+        let sr = Int(sampleRate)
+        let outFrames = secs * sr
+        let xfadeFrames = min(sr * 3, outFrames / 6)
+        let renderer = AmbientRenderer(mix: mix, seed: seed)
+
+        let chunkFrames = 4800
+        var chunk = [Float](repeating: 0, count: chunkFrames * 2)
+
+        // Warm up 2 s so granular slices & reverb settle
+        var w = 0
+        while w < sr * 2 {
+            let n = min(chunkFrames, sr * 2 - w)
+            renderer.fill(&chunk, count: n, addToExisting: false)
+            w += n
+        }
+
+        // Capture pre-roll to crossfade cleanly into the end
+        var preBuf = [Float](repeating: 0, count: xfadeFrames * 2)
+        var p = 0
+        while p < xfadeFrames {
+            let n = min(chunkFrames, xfadeFrames - p)
+            renderer.fill(&chunk, count: n, addToExisting: false)
+            for i in 0..<(n * 2) { preBuf[p * 2 + i] = chunk[i] }
+            p += n
+        }
+
+        var out = [Float](repeating: 0, count: outFrames * 2)
+        let tailStart = outFrames - xfadeFrames
+        var pos = 0
+        while pos < outFrames {
+            let n = min(chunkFrames, outFrames - pos)
+            renderer.fill(&chunk, count: n, addToExisting: false)
+            for f in 0..<n {
+                let g = pos + f
+                var l = chunk[f * 2], r = chunk[f * 2 + 1]
+                if g >= tailStart && xfadeFrames > 0 {
+                    let k = g - tailStart
+                    let angle = (Double(k) / Double(xfadeFrames)) * .pi * 0.5
+                    let a = Float(cos(angle))
+                    let b = Float(sin(angle))
+                    l = Self.softLimit(l * a + preBuf[k * 2] * b)
+                    r = Self.softLimit(r * a + preBuf[k * 2 + 1] * b)
+                }
+                out[g * 2] = l
+                out[g * 2 + 1] = r
+            }
+            pos += n
+        }
+        return out
+    }
 }
 
 /// Real-time live audition player powered by AVAudioEngine + AVAudioSourceNode.
