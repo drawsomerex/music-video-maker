@@ -111,7 +111,7 @@ enum Snapshots {
         }
         if let i = model.plan?.sections.firstIndex(where: { !$0.clips.isEmpty }) {
             save("clip-panel", CGSize(width: 900, height: 700), ClipPanel(section: i).padding())
-            model.clipJob = { var j = ClipJob(section: i, chain: true, secondsList: [10, 10, 5]); j.index = 1; j.phase = "TBC Mischief 2 is making the clip…"; j.started = Date().addingTimeInterval(-70); return j }()
+            model.clipJob = { var j = ClipJob(section: i, seconds: 10); j.phase = "TBC Mischief 2 is making the clip…"; j.started = Date().addingTimeInterval(-70); return j }()
             model.doneNote = DoneNote(text: "Done — drew 3 pictures · cost $0.12")
             model.busy = true; model.busyPhase = "2/5: Generating a picture…"; model.busyProgress = 0.4
             save("banners", CGSize(width: 1000, height: 190), TaskBanners())

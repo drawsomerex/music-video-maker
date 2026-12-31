@@ -14,7 +14,7 @@ extension AppModel {
         if stage == .working { l.append(.init(id: "plan", title: "Planning your video", detail: phase, fraction: progress, started: busyStarted, cancel: { self.cancelMainTask() })) }
         if busy { l.append(.init(id: "busy", title: busyPhase.isEmpty ? "Working in background…" : busyPhase, fraction: busyProgress, started: busyStarted, cancel: { self.cancelBackgroundTask() })) }
         if let j = clipJob, j.failed == nil, !j.waiting {
-            l.append(.init(id: "clip", title: j.bulk.map { "Making video clips — picture \($0.n) of \($0.of)" } ?? ("Making a video clip" + (j.chain ? " — clip \(j.index + 1) of \(j.secondsList.count)" : "")), detail: j.phase,
+            l.append(.init(id: "clip", title: j.bulk.map { "Making video clips — picture \($0.n) of \($0.of)" } ?? "Making a video clip", detail: j.phase,
                            fraction: j.estimatedFraction(now: Date()), estimated: true, started: j.started, cancel: { self.cancelClipJob() }, cancelHelp: "Stops. A clip that is already being made is still charged; finished clips are kept."))
         }
         if let v = videoJob { l.append(.init(id: "video", title: "Making your video", detail: v.phase, fraction: v.progress, started: v.started, cancel: { self.cancelVideo() }, cancelHelp: "Stops making the video. Nothing else is lost.")) }
@@ -40,8 +40,8 @@ struct NewActivityPanel: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if let r = model.directorRun { director(r) }
                     ForEach(model.activityItems) { row($0) }
-                    if let j = model.clipJob, j.waiting {
-                        Text(j.chain ? "Clip \(j.index + 1) of \(j.secondsList.count) is ready. Watch it under the picture and choose what to do." : "Your clip is ready. Watch it under the picture.").font(Classical.body(12)).foregroundStyle(Classical.accent800)
+                    if model.clipJob?.waiting == true {
+                        Text("Your clip is ready. Watch it under the picture.").font(Classical.body(12)).foregroundStyle(Classical.accent800)
                     }
                     if let d = model.doneNote { done(d) }
                     if !model.hasActivity { Text("Nothing is running.").font(Classical.body(12)).foregroundStyle(Classical.neutral600) }

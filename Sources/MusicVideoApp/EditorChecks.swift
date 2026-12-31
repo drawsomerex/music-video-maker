@@ -116,9 +116,9 @@ enum EditorChecks {
             let sec = Int(Updater.env["MV_CLIP_TEST"] ?? "1") ?? 1
             model.config = Config.load()
             let before = model.plan?.totalVideoCostUSD ?? 0
-            let secs = model.clipSeconds(section: sec, chain: false)
+            let secs = [model.clipSeconds(section: sec)].compactMap { $0 }
             FileHandle.standardError.write(Data("CLIP TEST: section \(sec) → \(secs) s, list price \(String(format: "%.2f", model.clipPriceUSD(secs)))\n".utf8))
-            model.startClips(section: sec, chain: false)
+            model.startClips(section: sec)
             var waited = 0
             while model.clipJob?.waiting != true && model.clipJob?.failed == nil && waited < 900 { try? await Task.sleep(nanoseconds: 2_000_000_000); waited += 2 }
             check(model.clipJob?.failed == nil, "the clip was made without an error" + (model.clipJob?.failed.map { ": " + $0 } ?? ""))

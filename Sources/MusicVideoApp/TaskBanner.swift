@@ -51,11 +51,11 @@ struct TaskBanners: View {
                 if j.waiting {
                     HStack(spacing: 12) {
                         Image(systemName: "film.fill").foregroundStyle(.tint)
-                        Text(j.chain ? "Clip \(j.index + 1) of \(j.secondsList.count) is ready — watch it under the picture and choose what to do." : "Your clip is ready — watch it under the picture.").font(.callout.weight(.semibold))
+                        Text("Your clip is ready — watch it under the picture.").font(.callout.weight(.semibold))
                         Spacer()
                     }.padding(.horizontal, 20).padding(.vertical, 8)
                 } else {
-                    BannerRow(title: j.bulk.map { "Making video clips — picture \($0.n) of \($0.of)" } ?? ("Making a video clip" + (j.chain ? " — clip \(j.index + 1) of \(j.secondsList.count)" : "")), detail: j.phase, fraction: j.estimatedFraction(now: Date()), estimated: true, started: j.started,
+                    BannerRow(title: j.bulk.map { "Making video clips — picture \($0.n) of \($0.of)" } ?? "Making a video clip", detail: j.phase, fraction: j.estimatedFraction(now: Date()), estimated: true, started: j.started,
                               cancelHelp: "Stops. A clip that is already being made is still charged by TBC Mischief 2; finished clips are kept.", cancel: { model.cancelClipJob() })
                 }
                 Divider()

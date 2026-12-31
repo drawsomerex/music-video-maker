@@ -131,14 +131,15 @@ public struct SectionClip: Codable, Identifiable, Hashable {
     public var warning: String? = nil       // what the realism check noticed, if anything
     public var libraryName: String? = nil   // the file name this clip has in the shared Pictures folder
     public var flight: String? = nil        // the landing picture a flight clip was made with
-    public var mover: String? = nil, effects: [ClipEffect]? = nil     // what moved, and the ticked effects
+    public var mover: String? = nil, effects: [ClipEffect]? = nil     // what moved (older clips), and the ticked effects
+    public var once: Bool? = nil            // true = "Plays once" (holds still after it); false = loops; nil = made by an older version
     public var trimStart: Double = 0        // the part of the clip that is used: from … (seconds into the clip)
     public var trimEnd: Double? = nil       // … to … (nil = the end of the clip)
     public var focalAX: Double? = nil, focalAY: Double? = nil, focalBX: Double? = nil, focalBY: Double? = nil      // the two most prominent features on the clip's last frame
     /// How long the used part plays.
     public var playSeconds: Double { max(0.5, (trimEnd ?? seconds) - trimStart) }
     public init() {}
-    enum CodingKeys: String, CodingKey { case id, file, lastFrame, seconds, offset, prompt, costUSD, warning, libraryName, trimStart, trimEnd, focalAX, focalAY, focalBX, focalBY, jobID, flight, mover, effects }
+    enum CodingKeys: String, CodingKey { case id, file, lastFrame, seconds, offset, prompt, costUSD, warning, libraryName, trimStart, trimEnd, focalAX, focalAY, focalBX, focalBY, jobID, flight, mover, effects, once }
     public init(from d: Decoder) throws {          // every field has a default, so clips saved by older versions still open
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -148,6 +149,7 @@ public struct SectionClip: Codable, Identifiable, Hashable {
         jobID = try c.decodeIfPresent(String.self, forKey: .jobID)
         flight = try c.decodeIfPresent(String.self, forKey: .flight)
         mover = try c.decodeIfPresent(String.self, forKey: .mover)
+        once = try c.decodeIfPresent(Bool.self, forKey: .once)
         effects = (try? c.decodeIfPresent([ClipEffect].self, forKey: .effects)) ?? nil
         warning = try c.decodeIfPresent(String.self, forKey: .warning); libraryName = try c.decodeIfPresent(String.self, forKey: .libraryName)
         trimStart = try c.decodeIfPresent(Double.self, forKey: .trimStart) ?? 0; trimEnd = try c.decodeIfPresent(Double.self, forKey: .trimEnd)

@@ -208,7 +208,7 @@ struct PlanView: View {
             Button("Make \(model.clipTargets.count) clip\(model.clipTargets.count == 1 ? "" : "s") (≈ \(OpenRouter.formatUSD(model.allClipsPriceUSD)))") { model.startAllClips() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("One clip (5–15 s) for each of \(model.clipTargets.count) picture\(model.clipTargets.count == 1 ? "" : "s") that have none, at TBC Mischief 2's list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second — about \(OpenRouter.formatUSD(model.allClipsPriceUSD)) in total." + (model.openRouterCredits.map { " Your OpenRouter credit: \(OpenRouter.formatCredits($0))." } ?? "") + " Each clip plays once, then the camera moves over its last picture. Pictures that already have clips are skipped." + model.clipAdviceNote)
+            Text("One clip (5–15 s) for each of \(model.clipTargets.count) picture\(model.clipTargets.count == 1 ? "" : "s") that have none, at TBC Mischief 2's list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second — about \(OpenRouter.formatUSD(model.allClipsPriceUSD)) in total." + (model.openRouterCredits.map { " Your OpenRouter credit: \(OpenRouter.formatCredits($0))." } ?? "") + " Each clip is the kind chosen under its picture: one that loops (the usual) repeats until its part ends; one that plays once then holds still. Pictures that already have clips are skipped." + model.clipAdviceNote)
         }
         .task { model.refreshVideoPrice() }
     }

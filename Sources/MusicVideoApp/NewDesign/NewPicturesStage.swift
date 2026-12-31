@@ -51,7 +51,7 @@ struct NewPicturesStage: View {
             .confirmationDialog("Make a video clip for every picture?", isPresented: $confirmClips, titleVisibility: .visible) {
                 Button("Make \(model.clipTargets.count) clip\(model.clipTargets.count == 1 ? "" : "s") (≈ \(OpenRouter.formatUSD(model.allClipsPriceUSD)))") { model.startAllClips() }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("One clip (5–15 s) for each picture that has none, at the list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second. Each clip plays once, then the camera moves over its last picture. You see the price before anything is made." + model.clipAdviceNote) }
+            } message: { Text("One clip (5–15 s) for each picture that has none, at the list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second. Each clip is the kind chosen under its picture: one that loops (the usual) repeats until its part ends; one that plays once then holds still. You see the price before anything is made." + model.clipAdviceNote) }
             .task { model.refreshVideoPrice() }
         } else { NewMusicSongStage() }
     }

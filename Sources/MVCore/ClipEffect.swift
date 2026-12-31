@@ -1,6 +1,5 @@
-// Things that move where they are (not from one spot to another): falling snow, glitter and rays of sun. Ticked beside "Something moves
-// from one spot to another", in a looping video and under a music-video picture. Their sentence is added after the prompt check, so the check
-// cannot take it out, and the rules in the clip instruction that would forbid them are lifted for the ticked effects only.
+// Things that move where they are: falling snow, glitter and rays of sun. Ticked for a clip that loops, in a looping video and under a
+// music-video picture, and the rules in the clip instruction that would forbid them are lifted for the ticked effects only.
 import Foundation
 
 public enum ClipEffect: String, Codable, CaseIterable, Identifiable, Sendable {

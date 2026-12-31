@@ -54,6 +54,7 @@ final class PhotoScene {
     let box: ImageBox?
     var clipTrack: [ClipSegment] = []   // generated video clips played back to back from the start of the scene; afterwards the last frame (`box`) gets a Ken Burns push-in
     var subjects: [CGPoint] = []        // the main subjects of the picture: the automatic camera travels from one to the next
+    var holdStill = false               // "Plays once": after the clip its true last frame stays put, with no camera move
     var tail = false                    // the scene plays a video clip first: after it the last frame holds and the camera moves between its two most prominent features
     var subjectsOrdered = false         // the subjects are the picture's own focal points 1 → 2: travel in that order instead of left → right
     var kbStart: Double = .nan          // when that Ken Burns begins (video time); NaN = at the start of the scene
@@ -133,6 +134,12 @@ final class PhotoScene {
                 let cx = iw / 2, cy = ih / 2
                 let s = Double(W) / rw
                 ctx.draw(frame, in: CGRect(x: -(cx - rw / 2) * s, y: -(ih - (cy - rh / 2 + rh)) * s, width: iw * s, height: ih * s))
+                return
+            }
+            if holdStill, let seg = clipTrack.last, local >= seg.offset + seg.seconds, let frame = seg.source.frame(at: max(0, seg.seconds - 0.001)) {
+                let iw = Double(frame.width), ih = Double(frame.height), target = Double(W) / Double(H)
+                let bw = iw / ih > target ? ih * target : iw, s = Double(W) / bw, bh = bw / target
+                ctx.draw(frame, in: CGRect(x: -(iw - bw) / 2 * s, y: -(ih - bh) / 2 * s, width: iw * s, height: ih * s))
                 return
             }
         }

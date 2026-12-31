@@ -137,7 +137,7 @@ public final class FrameComposer: @unchecked Sendable {
             scene.sourceStart = sourceStart
             scene.sourceTimeOffset = sec.playbackOffset
             if !segs.isEmpty {
-                scene.clipTrack = segs; scene.tail = true
+                scene.clipTrack = segs; scene.tail = true; scene.holdStill = sec.useClips && sec.clips.last?.once == true
                 if let l = segs.last { scene.kbStart = scene.sourceStart + l.offset + l.seconds - sec.playbackOffset }
                 scene.subjects = tailFocal; scene.subjectsOrdered = tailFocal.count == 2 && sec.clips.last?.focalAX != nil && sec.clips.last?.trimEnd == nil
             } else if let c, let ax = c.focalAX, let ay = c.focalAY, let bx = c.focalBX, let by = c.focalBY {

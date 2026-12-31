@@ -7,10 +7,15 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 
 ## [2.0.27] - 2026-12-30
 ### What you can do now
-- **Have other things move, not only a bird.** The choice is now "Something moves from one spot to another". Say what moves (bird, butterfly, dragonfly, deer, antelope, squirrel, or type your own) and where to. For a deer, antelope or squirrel it starts on "Go once and stay there".
-- **Add falling snow, glitter or rays of sun.** Tick the box, then make a new clip. This works in looping videos and music videos.
-- If you change what moves or a tick box, the app tells you to make a new clip.
-- The other animals and the three tick boxes have not yet been tried with the video maker, so watch each clip. A bird going there and back is asked for exactly as before.
+- **Choose what each clip does: "Loops (repeats smoothly)" or "Plays once (does what you describe)".** This works in looping videos and music videos.
+- **Plays once:** type what should happen. Your picture and your words are sent exactly as you typed them. The clip plays once, then the picture holds still.
+- **Add falling snow, glitter or rays of sun** to a clip that loops. Tick the box, then make a new clip. These have not yet been tried with the video maker.
+### What is fixed
+- **No more surprise birds or extra animals in the instructions.** The instructions for a looping clip are now short and name only what you type. Make a new clip to see the difference. The video maker can still get things wrong, so watch each clip.
+- Old "What moves" descriptions that mention birds, animals or people are cleared once. Press "Describe it from the picture" or type your own.
+### What changed
+- "Something moves from one spot to another" is gone. Describe the movement with "Plays once" instead. Clips you already have keep playing.
+- In a music video, a clip now either loops until its part ends or plays once and holds. "Make the whole section as video" is gone.
 
 ## [2.0.26] - 2026-12-30
 ### What you can do now

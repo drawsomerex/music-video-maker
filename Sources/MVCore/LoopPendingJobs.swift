@@ -7,7 +7,7 @@ extension LoopVideo {
         public var options: ClipOptions
         public var started: Date
         public var morph: Bool?          // a picture-to-picture transition rather than the loop clip
-        public var role: String?         // "flight" (one way, waiting for your answer) or "rest" (the calm loop after it)
+        public var role: String?         // "once" (plays once); from older versions "flight" (one way) or "rest" (the calm loop after it)
         public var opening: LoopOpening? // for "rest": the flight it follows
         public init(id: String, options: ClipOptions, started: Date = Date(), morph: Bool? = nil, role: String? = nil, opening: LoopOpening? = nil) { self.id = id; self.options = options; self.started = started; self.morph = morph; self.role = role; self.opening = opening }
     }

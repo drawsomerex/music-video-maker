@@ -1,72 +1,42 @@
-// Video clips for a section: make one clip, or the whole section as back-to-back clips, watching each one as it arrives.
+// Video clips for a section: one that loops or one that plays once, watched before it is used.
 import SwiftUI
 import MVCore
 
-enum ClipDecision { case next, redo, stop, use, discard }
+enum ClipDecision { case redo, stop, use, discard }
 
 struct ClipJob {
     var id = UUID()
     var preview: SectionClip? = nil
     var section: Int
-    var chain: Bool
-    var secondsList: [Int]            // the clips still to make, in order (including the one in progress)
-    var index = 0                     // the clip being made or waiting for a decision
+    var seconds: Int                  // the clip length being made
     var phase = "Starting…"
     var waiting = false               // a clip has just arrived: watch it, then choose
-    var autoContinue = false          // back-to-back: make the rest without asking
     var failed: String?
     var noWait = false                // bulk run: use each clip as soon as it arrives
     var bulk: (n: Int, of: Int)? = nil
     var started = Date()              // when the clip being made now was ordered
     /// TBC Mischief 2 does not report progress, so the bar is an estimate: it fills toward about 95 % over the typical time for this clip length, then jumps to 100 % when the clip arrives.
     func estimatedFraction(now: Date) -> Double {
-        let seconds = Double(secondsList.indices.contains(index) ? secondsList[index] : 10)
-        let typical = 60 + 12 * seconds
+        let typical = 60 + 12 * Double(seconds)
         return 0.95 * (1 - exp(-1.8 * max(0, now.timeIntervalSince(started)) / typical))
     }
 }
 
 @MainActor
 extension AppModel {
-    /// Clip lengths for a section. One clip: the section length (5–15 s). Whole section: clips of up to 15 s that add up to the section.
-    func clipSeconds(section: Int, chain: Bool) -> [Int] {
-        guard let p = plan else { return [] }
+    /// The clip length for a section: your choice, or the section's own length snapped to 5, 10 or 15 s. nil when there is no such section.
+    func clipSeconds(section: Int) -> Int? {
+        guard let p = plan else { return nil }
         let dur = section < 0 ? p.introDuration : (p.sections.indices.contains(section) ? p.sections[section].duration : 0)
-        guard dur > 0 else { return [] }
-        let options = (section < 0 ? p.intro : p.sections[section]).clipOptions
-        if !chain { return [options.generatedSeconds(section: dur)] }
-        let have = (section < 0 ? p.intro : p.sections[section]).clips.reduce(0) { $0 + $1.playSeconds }
-        var out: [Int] = []; var left = Int(ceil(dur - have - 0.001))
-        while left > 0 { let s = min(OpenRouterVideo.maxSeconds, max(OpenRouterVideo.minSeconds, left)); out.append(s); left -= s }
-        return out
+        guard dur > 0 else { return nil }
+        return (section < 0 ? p.intro : p.sections[section]).clipOptions.generatedSeconds(section: dur)
     }
     func clipPriceUSD(_ seconds: [Int]) -> Double { Double(seconds.reduce(0, +)) * videoPricePerSecond }
-    func setClipOptions(section: Int, seconds: Int?, repeatClip: Bool) {
-        checkpoint("Change clip options"); edit(section) { section in section.clipOptions.seconds = seconds; TimelineEditor.editMedia(&section) { $0.repeatClips = repeatClip && $0.clips.count <= 1 } }
-    }
     func editClipOptions(section: Int, coalesce: Bool = false, _ f: (inout ClipOptions) -> Void) {
-        checkpoint("Change what moves", coalesce: coalesce); edit(section) { f(&$0.clipOptions) }
-    }
-    /// The landing picture for this section, if it was made from the picture now in use and is still on disk.
-    func landingFile(section: Int) -> String? {
-        guard let sec = sectionRef(section), let w = workDir, let name = sec.clipOptions.landing, sec.clipOptions.landingFrom == sec.selectedCandidate?.fullFile,
-              FileManager.default.fileExists(atPath: w.appendingPathComponent(name).path) else { return nil }
-        return name
-    }
-    func chooseLanding(section: Int) {
-        let o = NSOpenPanel(); o.allowedContentTypes = [.image]; o.message = "Choose the ending picture: the same scene with the \(Flight.noun(sectionRef(section)?.clipOptions.mover)) at the new spot"
-        guard o.runModal() == .OK, let u = o.url, let w = workDir, let from = sectionRef(section)?.selectedCandidate?.fullFile else { return }
-        guard let data = Pipeline.firstFrameJPEG(file: u) else { errorMessage = "That picture couldn't be read."; return }
-        keepLanding(data, section: section, from: from, work: w)
-    }
-    private func keepLanding(_ data: Data, section: Int, from: String, work w: URL) {
-        guard workDir == w else { return }
-        let name = "landing-\(UUID().uuidString.prefix(8)).jpg"
-        do { try data.write(to: w.appendingPathComponent(name)) } catch { errorMessage = error.localizedDescription; return }
-        editClipOptions(section: section) { $0.landing = name; $0.landingFrom = from }
+        checkpoint("Change clip settings", coalesce: coalesce); edit(section) { f(&$0.clipOptions) }
     }
     func useSavedClip(section: Int, clip: SectionClip) {
-        checkpoint("Use saved clip"); edit(section) { $0.clips = [clip]; $0.useClips = true; $0.mediaParts = nil; $0.playbackOffset = 0 }
+        checkpoint("Use saved clip"); edit(section) { $0.clips = [clip]; $0.useClips = true; if let once = clip.once { $0.repeatClips = !once }; $0.mediaParts = nil; $0.playbackOffset = 0 }
     }
     func refreshVideoPrice() { Task { videoPricePerSecond = await OpenRouterVideo.pricePerSecond() } }
 
@@ -109,105 +79,76 @@ extension AppModel {
         edit(section) { $0.retainedClips = TimelineEditor.uniqueClips($0.retainedClips + $0.clips); $0.clips = []; $0.mediaParts = nil; $0.useClips = false }
     }
 
-    /// Makes the clip(s). Single: one clip from the picture. Chain: clips back to back, each starting on the last frame of the one before.
-    func startClips(section: Int, chain: Bool) {
+    /// Makes one clip from the section's picture, of the kind chosen for it.
+    func startClips(section: Int) {
         guard clipJob == nil, plan != nil, let w = workDir, let sec = sectionRef(section) else { return }
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
         guard !Pipeline.pendingClipJobs(work: w).contains(where: { $0.section == section }) else { notice = "A paid clip for this picture is pending. Choose Recover paid clips before ordering another."; return }
         guard sec.selectedCandidate?.fullFile != nil else { errorMessage = "Make or add this picture first. The clip starts from it."; return }
-        let secs = clipSeconds(section: section, chain: chain)
-        guard !secs.isEmpty else { return }
+        if sec.clipOptions.once == true, let problem = OpenRouterVideo.onceProblem(sec.clipOptions.onceText ?? "") { errorMessage = problem; return }
+        guard let secs = clipSeconds(section: section) else { return }
         config = Config.load()
         let spentBefore = plan?.totalVideoCostUSD ?? 0
         clipTaskID = UUID(); let owner = clipTaskID
-        clipJob = ClipJob(section: section, chain: chain, secondsList: secs)
+        clipJob = ClipJob(section: section, seconds: secs)
         clipTask = Task { [weak self] in
             guard let self else { return }
-            do { try await self.runClips(section: section, chain: chain, work: w) }
+            do { try await self.runClips(section: section, work: w) }
             catch is CancellationError { }
             catch { if self.clipTaskID == owner { self.clipJob?.failed = error.localizedDescription } }
             guard self.clipTaskID == owner else { return }
             if self.clipJob?.failed == nil {
                 self.clipJob = nil
                 let spent = (self.plan?.totalVideoCostUSD ?? 0) - spentBefore
-                if spent > 0.0001 { self.doneNote = DoneNote(text: "Done — the video clip\(chain ? "s are" : " is") ready · cost \(OpenRouter.formatUSD(spent))") }
+                if spent > 0.0001 { self.doneNote = DoneNote(text: "Done — the video clip is ready · cost \(OpenRouter.formatUSD(spent))") }
             }
             self.clipTask = nil
         }
     }
 
-    private func runClips(section: Int, chain: Bool, work w: URL) async throws {
-        guard let job = clipJob, let sec0 = sectionRef(section), let p0 = plan else { return }
-        // the credit must cover the whole job, so it can never run dry halfway
-        let price = clipPriceUSD(job.secondsList)
+    private func runClips(section: Int, work w: URL) async throws {
+        guard let job = clipJob, let sec0 = sectionRef(section) else { return }
+        let price = clipPriceUSD([job.seconds])
         if let rem = try? await OpenRouter.fetchCredits(apiKey: config.openRouterKey).remaining {
             openRouterCredits = rem
             if rem < price { throw MVError("This needs about \(OpenRouter.formatUSD(price)) of OpenRouter credit but only \(OpenRouter.formatCredits(rem)) is left. Add credit and try again.") }
         }
-        // story prompts for the clips from the local model (one call)
-        try Task.checkCancellation()
-        clipJob?.phase = "Writing the clip prompts…"
-        let lines = p0.lines
-        let ids = sec0.lineIDs.sorted()
-        let perClip: [String] = {
-            var out: [String] = []; var t0 = sec0.start + sec0.clips.reduce(0) { $0 + $1.seconds }
-            for s in job.secondsList { let t1 = t0 + Double(s); out.append(ids.filter { lines.indices.contains($0) && lines[$0].start >= t0 && lines[$0].start < t1 }.map { lines[$0].text }.joined(separator: " / ")); t0 = t1 }
-            return out
-        }()
-        let omlx = OMLX(config: config); try? await omlx.ensureReady()
-        let shots = await PromptWriter(omlx: omlx).clipShots(idea: sec0.prompt, lyricsPerClip: perClip, title: p0.title, subject: p0.description, setting: p0.setting, focal: sec0.selectedCandidate?.focalNames.count == 2 ? sec0.selectedCandidate!.focalNames : sec0.focal)
-        try Task.checkCancellation()
-        var base = sec0.clips                                  // clips already in the section stay when the whole section is continued
-        if !chain { base = []; checkpoint("Make video clip") } else { checkpoint("Make video clips") }
-        var made: [SectionClip] = []
-        var k = 0
-        while k < job.secondsList.count {
+        let options = sec0.clipOptions, once = options.once == true
+        let effects = once ? [] : options.effects ?? []
+        // "Plays once": your words exactly. "Loops": the short loop instructions.
+        let prompt = once ? options.onceText ?? ""
+            : ClipEffect.add(to: LoopVideo.clipPrompt(scene: "", motion: options.motion ?? "", seconds: job.seconds, effects: effects), effects)
+        guard let firstFrame = sec0.selectedCandidate?.fullFile else { return }
+        checkpoint("Make video clip")
+        while true {
             try Task.checkCancellation()
-            clipJob?.index = k; clipJob?.waiting = false; clipJob?.started = Date()
-            let all = base + made
-            let offset = all.reduce(0) { $0 + $1.playSeconds }
-            let firstFrame = all.last?.lastFrame ?? sec0.selectedCandidate?.fullFile ?? ""
-            let flight = all.isEmpty ? sec0.clipOptions.flyTo : nil          // the first clip flies; later ones carry on from where it landed
-            let mover = sec0.clipOptions.mover, effects = sec0.clipOptions.effects ?? []
-            let prompt = flight.map { Flight.clipPrompt(to: $0, returning: false, mover: mover ?? "", effects: effects) }
-                ?? ClipEffect.add(to: (k < shots.count ? shots[k] : sec0.prompt) + " Bright, well lit, smooth natural motion that obeys real-world physics, no text.", effects)
+            clipJob?.waiting = false; clipJob?.started = Date()
             guard var p = plan else { return }
             let before = p
-            var clip = try await Pipeline.makeClip(plan: &p, section: section, seconds: job.secondsList[k], prompt: prompt, firstFrame: firstFrame, offset: offset, work: w, config: config,
-                                                   onPhase: { ph in Task { @MainActor in if self.clipJob?.id == job.id { self.clipJob?.phase = ph } } }, options: chain ? ClipOptions() : sec0.clipOptions, flight: flight, landing: flight == nil ? nil : landingFile(section: section),
-                                                   mover: flight == nil ? nil : mover, effects: sec0.clipOptions.effects)
+            var clip = try await Pipeline.makeClip(plan: &p, section: section, seconds: job.seconds, prompt: prompt, firstFrame: firstFrame, once: once, work: w, config: config,
+                                                   onPhase: { ph in Task { @MainActor in if self.clipJob?.id == job.id { self.clipJob?.phase = ph } } }, effects: effects.isEmpty ? nil : effects)
             if config.videoRealismCheck && !Task.isCancelled {
                 clipJob?.phase = "Checking the clip looks physically believable…"
-                let r = await Pipeline.realismWarning(clipFile: w.appendingPathComponent(clip.file), idea: sec0.prompt, config: config)
+                let r = await Pipeline.realismWarning(clipFile: w.appendingPathComponent(clip.file), idea: once ? prompt : sec0.prompt, config: config)
                 clip.warning = r.warning; p.totalVideoCostUSD += r.costUSD
             }
-            // keep the new clip with the section (not yet used until you accept it)
-            let shown = base + made + [clip]
             // The paid original is already durable in retainedClips. Approval controls the visible assignment.
             if clipJob?.id == job.id { clipJob?.preview = clip }
             mergeTaskResult(p, startedFrom: before, work: w, section: section)
             if workDir == w && plan?.projectID == before.projectID { try Pipeline.acknowledgeClip(clip.jobID ?? "", work: w) }          // edits you made while it was being made are kept
             refreshOpenRouterCredits(silent: true)
             try Task.checkCancellation()
-            func accept() { edit(section) { if flight != nil { $0.repeatClips = false }; $0.clips = shown; $0.useClips = true; $0.mediaParts = nil; $0.playbackOffset = 0 } }
-            let last = k == job.secondsList.count - 1
-            if clipJob?.noWait == true { made.append(clip); accept(); k += 1; continue }
-            if chain && !last && clipJob?.autoContinue == true { made.append(clip); accept(); k += 1; continue }
+            func accept() { edit(section) { $0.repeatClips = !once; $0.clips = [clip]; $0.useClips = true; $0.mediaParts = nil; $0.playbackOffset = 0 } }
+            if clipJob?.noWait == true { accept(); return }
             // watch it, then decide
             clipJob?.waiting = true; clipJob?.phase = ""
             let decision = await withCheckedContinuation { (c: CheckedContinuation<ClipDecision, Never>) in clipDecision = c }
             clipDecision = nil
             try Task.checkCancellation()
             switch decision {
-            case .redo:
-                // Redo leaves this paid original in Earlier clips; it never changes the current assignment.
-                continue
+            case .redo: continue          // Redo leaves this paid original in Earlier clips; it never changes the current assignment.
             case .discard: return
-            case .stop:
-                made.append(clip); accept(); return
-            case .use, .next:
-                made.append(clip); accept()
-                k += 1
+            case .stop, .use: accept(); return
             }
         }
     }
@@ -237,9 +178,10 @@ extension AppModel {
         var out: [Int] = []
         if p.intro.selectedCandidate?.fullFile != nil, p.intro.selectedCandidate?.videoFile == nil, p.intro.clips.isEmpty, p.introDuration > 0 { out.append(-1) }
         for (i, s) in p.sections.enumerated() where s.selectedCandidate?.fullFile != nil && s.selectedCandidate?.videoFile == nil && s.clips.isEmpty && s.duration > 0 { out.append(i) }
-        return out
+        // a picture set to "Plays once" with nothing typed (or too much) is left out
+        return out.filter { i in let o = (i < 0 ? p.intro : p.sections[i]).clipOptions; return o.once != true || OpenRouterVideo.onceProblem(o.onceText ?? "") == nil }
     }
-    var allClipsPriceUSD: Double { clipTargets.reduce(0) { $0 + clipPriceUSD(clipSeconds(section: $1, chain: false)) } }
+    var allClipsPriceUSD: Double { clipTargets.reduce(0) { $0 + clipPriceUSD([clipSeconds(section: $1)].compactMap { $0 }) } }
 
     /// One clip per picture that has none, one after the other, each used as soon as it arrives (you can still redo or trim any of them afterwards).
     func startAllClips() {
@@ -261,10 +203,10 @@ extension AppModel {
             var made = 0
             for (n, s) in targets.enumerated() {
                 if Task.isCancelled { break }
-                var j = ClipJob(section: s, chain: false, secondsList: self.clipSeconds(section: s, chain: false)); j.noWait = true; j.bulk = (n + 1, targets.count)
-                guard !j.secondsList.isEmpty else { continue }
+                guard let secs = self.clipSeconds(section: s) else { continue }
+                var j = ClipJob(section: s, seconds: secs); j.noWait = true; j.bulk = (n + 1, targets.count)
                 self.clipJob = j
-                do { try await self.runClips(section: s, chain: false, work: w); made += 1 }
+                do { try await self.runClips(section: s, work: w); made += 1 }
                 catch is CancellationError { break }
                 catch { if self.clipTaskID == owner { self.clipJob?.failed = error.localizedDescription; self.clipTask = nil }; return }
             }

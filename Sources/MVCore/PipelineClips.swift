@@ -22,7 +22,7 @@ extension Pipeline {
 
     /// A clip that has been ordered (and so paid for) but not yet saved. It is written to disk the moment TBC Mischief 2 accepts the order, so a clip is never lost
     /// if the app is closed while it is being made.
-    public struct PendingClipJob: Codable { public var job: String; public var section: Int; public var seconds: Int; public var offset: Double; public var prompt: String; public var started: Date; public var usedSeconds: Int? = nil; public var sharp: Bool? = nil; public var flight: String? = nil; public var mover: String? = nil; public var effects: [ClipEffect]? = nil }
+    public struct PendingClipJob: Codable { public var job: String; public var section: Int; public var seconds: Int; public var offset: Double; public var prompt: String; public var started: Date; public var usedSeconds: Int? = nil; public var sharp: Bool? = nil; public var flight: String? = nil; public var mover: String? = nil; public var effects: [ClipEffect]? = nil; public var once: Bool? = nil }
     static let pendingVideoLock = NSRecursiveLock()
     static func pendingURL(_ work: URL) -> URL { work.appendingPathComponent("pending_video_jobs.json") }
     public static func pendingClipJobs(work: URL) -> [PendingClipJob] {
@@ -48,7 +48,7 @@ extension Pipeline {
     }
 
     /// Saves a finished clip into the project: the video, its last frame, the two most prominent features on that frame, and the cost.
-    static func finalizeClip(plan: inout Plan, section index: Int, data: Data, costUSD: Double?, jobID: String, seconds: Int, prompt: String, offset: Double, work: URL, config: Config, flight: String? = nil, mover: String? = nil, effects: [ClipEffect]? = nil) async throws -> SectionClip {
+    static func finalizeClip(plan: inout Plan, section index: Int, data: Data, costUSD: Double?, jobID: String, seconds: Int, prompt: String, offset: Double, work: URL, config: Config, flight: String? = nil, mover: String? = nil, effects: [ClipEffect]? = nil, once: Bool? = nil) async throws -> SectionClip {
         guard index >= -1, index < plan.sections.count else { throw MVError("The original picture section is no longer available; the paid job is kept for recovery.") }
         let section = index < 0 ? plan.intro : plan.sections[index]
         if let existing = (section.clips + section.retainedClips).first(where: { $0.jobID == jobID }) { return existing }
@@ -68,7 +68,7 @@ extension Pipeline {
               let dest = CGImageDestinationCreateWithURL(work.appendingPathComponent(last) as CFURL, "public.jpeg" as CFString, 1, nil) else { throw MVError("Couldn't read the last frame of the clip.") }
         CGImageDestinationAddImage(dest, lastImg, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary); CGImageDestinationFinalize(dest)
         var c = SectionClip()
-        c.jobID = jobID; c.flight = flight; c.mover = mover; c.effects = effects; c.trimEnd = nil
+        c.once = once; c.jobID = jobID; c.flight = flight; c.mover = mover; c.effects = effects; c.trimEnd = nil
         c.file = file; c.lastFrame = last; c.seconds = dur; c.offset = offset; c.prompt = prompt
         c.costUSD = costUSD ?? Double(seconds) * OpenRouterVideo.fallbackPricePerSecond
         plan.totalVideoCostUSD += c.costUSD
@@ -92,20 +92,15 @@ extension Pipeline {
     }
 
     /// Makes ONE clip of `seconds` from `firstFrame` (a file in the project folder). Saves it, its last frame and the cost; the caller adds it to the section.
-    public static func makeClip(plan: inout Plan, section index: Int, seconds: Int, prompt: String, firstFrame: String, offset: Double, work: URL, config: Config = .load(),
-                                onJob: ((String) -> Void)? = nil, onPhase: ((String) -> Void)? = nil, options: ClipOptions = ClipOptions(), flight: String? = nil, landing: String? = nil, mover: String? = nil, effects: [ClipEffect]? = nil) async throws -> SectionClip {
+    /// `once`: false = a loop (the same picture is also the last frame); true = "Plays once" (first frame only).
+    public static func makeClip(plan: inout Plan, section index: Int, seconds: Int, prompt: String, firstFrame: String, once: Bool, work: URL, config: Config = .load(),
+                                onPhase: ((String) -> Void)? = nil, effects: [ClipEffect]? = nil) async throws -> SectionClip {
         guard let frame = firstFrameJPEG(file: work.appendingPathComponent(firstFrame)) else { throw MVError("Couldn't read the picture to start the clip from.") }
-        var last: Data? = nil
-        if let landing {
-            guard let l = firstFrameJPEG(file: work.appendingPathComponent(landing)) else { throw MVError("Couldn't read the landing picture.") }
-            last = l
-        }
-        let result = try await OpenRouterVideo.generate(prompt: prompt, firstFrameJPEG: frame, lastFrameJPEG: last, seconds: seconds, apiKey: config.openRouterKey, resolution: options.resolution, onJob: { id in
-            try recordPending(PendingClipJob(job: id, section: index, seconds: seconds, offset: offset, prompt: prompt, started: Date(), flight: flight, mover: mover, effects: effects), work: work)
-            onJob?(id)
+        if once, let problem = OpenRouterVideo.onceProblem(prompt) { throw MVError(problem) }
+        let result = try await OpenRouterVideo.generate(prompt: prompt, firstFrameJPEG: frame, lastFrameJPEG: once ? nil : frame, seconds: seconds, apiKey: config.openRouterKey, onJob: { id in
+            try recordPending(PendingClipJob(job: id, section: index, seconds: seconds, offset: 0, prompt: prompt, started: Date(), effects: effects, once: once), work: work)
         }, onPhase: onPhase)
-        let c = try await finalizeClip(plan: &plan, section: index, data: result.data, costUSD: result.costUSD, jobID: result.jobID, seconds: seconds, prompt: prompt, offset: offset, work: work, config: config, flight: flight, mover: mover, effects: effects)
-        return c
+        return try await finalizeClip(plan: &plan, section: index, data: result.data, costUSD: result.costUSD, jobID: result.jobID, seconds: seconds, prompt: prompt, offset: 0, work: work, config: config, effects: effects, once: once)
     }
 
     /// Clips that were ordered but never saved (the app was closed or crashed while they were being made): collects every one that has finished and adds it to its section.
@@ -119,7 +114,7 @@ extension Pipeline {
             if let fetch { status = await fetch(job.job, config.openRouterKey) } else { status = await OpenRouterVideo.fetchFinished(jobID: job.job, apiKey: config.openRouterKey) }
             switch status {
             case .finished(let data, let cost):
-                guard job.section < plan.sections.count, let c = try? await finalizeClip(plan: &plan, section: job.section, data: data, costUSD: cost, jobID: job.job, seconds: job.seconds, prompt: job.prompt, offset: job.offset, work: work, config: config, flight: job.flight, mover: job.mover, effects: job.effects) else { continue }
+                guard job.section < plan.sections.count, let c = try? await finalizeClip(plan: &plan, section: job.section, data: data, costUSD: cost, jobID: job.job, seconds: job.seconds, prompt: job.prompt, offset: job.offset, work: work, config: config, flight: job.flight, mover: job.mover, effects: job.effects, once: job.once) else { continue }
                 // The UI acknowledges this job only after its live state has also saved the retained original.
                 notes.append("A video clip for picture \(job.section + 1) that was still being made when the app closed has been saved (\(OpenRouter.formatUSD(c.costUSD))). Choose “Video clip” under that picture to use it.")
             case .failed: left.removeAll { $0.job == job.job }
@@ -221,26 +216,5 @@ extension Pipeline {
         // two points on top of each other would give no movement: push the second away
         if hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) < 0.15 { pts[1] = CGPoint(x: pts[0].x < 0.5 ? min(0.85, pts[0].x + 0.3) : max(0.15, pts[0].x - 0.3), y: pts[1].y) }
         return (pts, nm, cost)
-    }
-}
-
-extension PromptWriter {
-    /// Motion prompts (camera and action) for `lyricsPerClip.count` back-to-back clips that continue from the section's picture. Local model; falls back to the idea itself.
-    public func clipShots(idea: String, lyricsPerClip: [String], title: String, subject: String, setting: String = "", focal: [String] = []) async -> [String] {
-        let n = lyricsPerClip.count
-        let fallback = (0..<n).map { _ in "\(idea) A gentle, slow camera move; the same subject keeps moving naturally through the scene." }
-        guard n >= 1 else { return [] }
-        let segs = lyricsPerClip.enumerated().map { "\($0.offset + 1). lyrics: \($0.element.isEmpty ? "(music only)" : $0.element)" }.joined(separator: "\n")
-        let prompt = """
-        \(PromptWriter.theme(title: title, subject: subject))
-        \(PromptWriter.settingBlock(setting))The first frame of the first clip is this picture: \(idea)
-        \(focal.count >= 2 ? "The picture has two focal points: 1) \(focal[0]) 2) \(focal[1]). The action and the camera move from the first focal point toward the second across the clips, animating the first focal point as it goes (a person walks or turns toward it, an animal moves, smoke or water drifts), and the second comes into focus at the end.\n" : "")Write \(n) consecutive video clip prompts. Each clip starts exactly on the last frame of the one before, so every prompt CONTINUES the same scene: same subject, place, light and style; only the action and camera change, gradually, moving the story forward with the lyrics of that clip:
-        \(segs)
-        Rules: 1–2 concrete sentences each about motion and camera. Everything must be physically possible (gravity, liquids, solid things, normal human and animal motion). Keep the subject in a medium or wide shot with the whole body in frame; no hand gestures, no close-ups, no crowds, no explosions. Bright and well lit. No text on screen.
-        Reply with ONLY JSON: {"shots":["...","..."]} with exactly \(n) items.
-        """
-        guard let reply = try? await omlx.chat(model: omlx.llm, parts: [.text(prompt)], maxTokens: 900), let o = OMLX.json(from: reply) as? [String: Any], let arr = o["shots"] as? [String], arr.count == n,
-              !arr.contains(where: { $0.count < 15 }) else { return fallback }
-        return arr
     }
 }

@@ -21,6 +21,23 @@ public enum OpenRouterVideo {
         return fallbackPricePerSecond
     }
 
+    /// The video maker reads at most this many characters. A longer description is refused, never cut.
+    public static let promptLimit = 2000
+    public static func promptLength(_ s: String) -> Int { s.unicodeScalars.count }
+    /// Why "Plays once" cannot be ordered with this description (nil = it can).
+    public static func onceProblem(_ text: String) -> String? {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Type what should happen first." }
+        let n = promptLength(text)
+        return n > promptLimit ? "Your description is \(n) characters long. The video maker reads at most \(promptLimit), so please shorten it by \(n - promptLimit)." : nil
+    }
+
+    /// Exactly what is sent to order a clip: your prompt unchanged, the first frame, and a last frame only for a loop.
+    static func requestBody(prompt: String, firstFrameJPEG: Data, lastFrameJPEG: Data?, seconds: Int) -> [String: Any] {
+        func frame(_ d: Data, _ type: String) -> [String: Any] { ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + d.base64EncodedString()], "frame_type": type] }
+        return ["model": model, "prompt": prompt, "duration": seconds, "resolution": resolution, "aspect_ratio": "16:9", "generate_audio": false,
+                "frame_images": [frame(firstFrameJPEG, "first_frame")] + (lastFrameJPEG.map { [frame($0, "last_frame")] } ?? [])]
+    }
+
     public static func formatPrice(_ usd: Double) -> String { String(format: "$%.2f", usd) }
 
     /// Clip length snapped to the closest duration supported by TBC Mischief 2 (5, 10, or 15 seconds).
@@ -49,19 +66,8 @@ public enum OpenRouterVideo {
             if let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let e = j["error"] as? [String: Any], let m = e["message"] as? String { return m }
             return String(data: d, encoding: .utf8)?.prefix(200).description ?? "unknown error"
         }
-        // TBC Mischief 2 supports 768p, 5/10/15s, first_frame + optional last_frame (native seamless loop!), generate_audio: false.
-        let effRes = (model == "tbc/mischief-2") ? "768p" : res
-        var frames: [[String: Any]] = [
-            ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + firstFrameJPEG.base64EncodedString()], "frame_type": "first_frame"]
-        ]
-        if let lastFrameJPEG {
-            frames.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + lastFrameJPEG.base64EncodedString()], "frame_type": "last_frame"])
-        }
-        var body: [String: Any] = [
-            "model": model, "prompt": prompt, "duration": validSeconds, "resolution": effRes, "aspect_ratio": "16:9",
-            "generate_audio": false,
-            "frame_images": frames
-        ]
+        _ = res
+        let body = requestBody(prompt: prompt, firstFrameJPEG: firstFrameJPEG, lastFrameJPEG: lastFrameJPEG, seconds: validSeconds)
         _ = seed; _ = exactPrompt
         onPhase?("Sending the picture to TBC Mischief 2…")
         let (st, d) = try await request("POST", "https://openrouter.ai/api/v1/videos", body: body, retrying: [429])

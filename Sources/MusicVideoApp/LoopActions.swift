@@ -193,8 +193,6 @@ extension AppModel {
                         cur.pictureCount += max(0, done.pictureCount - p0.pictureCount)
                         cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { old, _ in old }
-                        cur.clipFlights.merge(done.clipFlights) { old, _ in old }
-                        cur.clipMovers.merge(done.clipMovers) { old, _ in old }
                         cur.clipEffects.merge(done.clipEffects) { old, _ in old }
                         for file in done.flights where !cur.flights.contains(file) { cur.flights.append(file) }
                         cur.openings.merge(done.openings) { old, _ in old }
@@ -215,8 +213,6 @@ extension AppModel {
                     if done.sceneClips != p0.sceneClips { cur.sceneClips = done.sceneClips; cur.sceneChange = done.sceneChange }
                     cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { _, new in new }
-                    cur.clipFlights.merge(done.clipFlights) { _, new in new }
-                    cur.clipMovers.merge(done.clipMovers) { _, new in new }
                     cur.clipEffects.merge(done.clipEffects) { _, new in new }
                     for file in done.flights where !cur.flights.contains(file) { cur.flights.append(file) }
                     cur.openings.merge(done.openings) { _, new in new }
@@ -373,56 +369,33 @@ extension AppModel {
     }
 
     // MARK: the clip
-    var loopClipPrice: Double {
-        return LoopVideo.clipPrice(perSecond768: videoPricePerSecond, seconds: loopProject?.allowTravel == true && loopProject?.flightStays != true ? Flight.loopLength(loopProject?.clipLength) : loopProject?.clipLength)
-    }
+    var loopClipPrice: Double { LoopVideo.clipPrice(perSecond768: videoPricePerSecond, seconds: loopProject?.clipLength) }
 
-    // MARK: "Fly over once and stay there": two orders, one at a time
-    var loopFlightPrice: Double { LoopVideo.clipPrice(perSecond768: videoPricePerSecond, seconds: Flight.loopSeconds) }
-    var loopRestPrice: Double { LoopVideo.clipPrice(perSecond768: videoPricePerSecond, seconds: loopProject?.clipLength) }
-
-    private func requireCredit(_ price: Double, _ cfg: Config) async throws {
-        if let rem = try? await OpenRouter.fetchCredits(apiKey: cfg.openRouterKey).remaining, rem < price {
-            throw MVError("This costs about \(OpenRouter.formatUSD(price)) but your OpenRouter credit is \(OpenRouter.formatCredits(rem)). Add credit and try again.")
-        }
-    }
-    func loopMakeFlight() {
-        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
-        config = Config.load()
-        let cfg = config, price = loopFlightPrice
-        runLoop("Making the \(Flight.noun(loopProject?.mover)) go…", estimate: 240) { [weak self] p, d in
-            try await self?.requireCredit(price, cfg)
+    /// A one-way clip bought with an older version: put it in the video (free).
+    func loopUseWaitingClip() {
+        runLoop("Putting the clip in your video…", estimate: 10) { p, d in
             var q = p
-            try await LoopVideo.makeFlight(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } }
-            return q
-        }
-    }
-    func loopMakeRestingClip() {
-        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
-        config = Config.load()
-        let cfg = config, price = loopRestPrice
-        runLoop("Making the resting clip…", estimate: 240) { [weak self] p, d in
-            try await self?.requireCredit(price, cfg)
-            var q = p
-            try await LoopVideo.makeRestingClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } }
+            try await LoopVideo.useWaitingClip(&q, dir: d)
             if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d)) }
             return q
         }
     }
-    /// "Stop": the video stays as it was. The bought flight stays in the project folder.
-    func loopDropFlight() { editLoop { $0.flightDraft = nil } }
+    /// The video stays as it was. The bought clip stays in the project folder.
+    func loopDropWaitingClip() { editLoop { $0.flightDraft = nil } }
 
     func loopMakeClip() {
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
         config = Config.load()
         let cfg = config, price = loopClipPrice
-        runLoop("Making the loop clip…", estimate: 240) { [weak self] p, d in
+        let once = loopProject?.clipPlaysOnce == true
+        runLoop(once ? "Making your clip…" : "Making the loop clip…", estimate: 240) { [weak self] p, d in
             if let rem = try? await OpenRouter.fetchCredits(apiKey: cfg.openRouterKey).remaining, rem < price {
                 throw MVError("The clip costs about \(OpenRouter.formatUSD(price)) but your OpenRouter credit is \(OpenRouter.formatCredits(rem)). Add credit and try again.")
             }
             var q = p
-            try await LoopVideo.makeClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } }
-            if let c = q.clip { await MainActor.run { self?.loopJob?.phase = "Checking the clip and making the loop preview…" }; try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d)) }
+            if once { try await LoopVideo.makeOnceClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } } }
+            else { try await LoopVideo.makeClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } } }
+            if let c = q.clip { await MainActor.run { self?.loopJob?.phase = "Making the preview…" }; try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d)) }
             return q
         }
     }

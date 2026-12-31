@@ -37,6 +37,8 @@ extension AppModel {
     func clipRiskItems(_ sections: [Int]) -> [ClipRisk.Item] {
         guard let p = plan else { return [] }
         return sections.compactMap { i in
+            if i >= 0, p.sections.indices.contains(i), p.sections[i].clipOptions.once == true { return nil }     // your own words are sent as they are
+            if i < 0 && p.intro.clipOptions.once == true { return nil }
             if i < 0 { return ClipRisk.Item(label: "The title card", idea: p.intro.prompt) }
             guard p.sections.indices.contains(i) else { return nil }
             return ClipRisk.Item(label: "Picture \(i + 1)", idea: p.sections[i].prompt)

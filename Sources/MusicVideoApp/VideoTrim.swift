@@ -49,7 +49,7 @@ struct VideoTrimView: View {
         if onCommit != nil { return false }                 // the looping video always repeats
         guard clipID != nil, let p = model.plan else { return true }
         let s = section < 0 ? p.intro : (p.sections.indices.contains(section) ? p.sections[section] : nil)
-        return (s?.clips.count ?? 0) == 1
+        return (s?.clips.count ?? 0) == 1 && s?.clips.first?.once != true     // "Plays once" holds still instead
     }
 
     @State private var length = 0.0
