@@ -33,7 +33,7 @@ public enum ProjectBackup {
     @discardableResult
     public static func create(loop: LoopProject, work: URL) throws -> URL {
         try LoopVideo.saveChecked(loop, work)
-        var files = Set(loop.pictures + loop.clips + loop.tracks.map(\.file))
+        var files = Set(loop.pictures + loop.clips + loop.flights + loop.openings.values.map(\.file) + loop.tracks.map(\.file))
         for job in LoopVideo.pendingLoopJobs(work) { let file = LoopVideo.clipFile(job: job.id); if FileManager.default.fileExists(atPath: work.appendingPathComponent(file).path) { files.insert(file) } }
         if FileManager.default.fileExists(atPath: work.appendingPathComponent("pending_loop_jobs.json").path) { files.insert("pending_loop_jobs.json") }
         for name in [loop.songFile, loop.source ?? "", loop.subject ?? "", loop.castSheet ?? ""] where !name.isEmpty { files.insert(name) }

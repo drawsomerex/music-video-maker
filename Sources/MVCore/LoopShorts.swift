@@ -138,7 +138,7 @@ extension LoopVideo {
             let win: (Double, Double) = audioURL.map { (0, min(shortSeconds, max(5, CMTimeGetSeconds(AVURLAsset(url: $0).duration)))) } ?? (0, 30)
             try await renderShort(song: audioURL, window: win, clip: dir.appendingPathComponent(clip), trim: p.trims[clip] ?? ClipTrim(),
                                   title: p.shortOptions.title(song: label), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: false),
-                                  output: out, options: p.shortOptions, framing: p.shortOptions.framing[clip] ?? ShortFraming(), sharpen: p.sharpenClips, ambient: p.ambient)
+                                  output: out, options: p.shortOptions, framing: p.shortOptions.framing[clip] ?? ShortFraming(), sharpen: p.sharpenClips, ambient: p.ambient, opening: opening(p, clip: clip, dir: dir))
             made.append(out)
             progress?("Done", 1)
             return made
@@ -163,7 +163,7 @@ extension LoopVideo {
                 effSong = nil; effWin = (0, win.length)
             }
             try await renderShort(song: effSong, window: effWin, clip: dir.appendingPathComponent(clip), trim: p.trims[clip] ?? ClipTrim(),
-                                  title: p.shortOptions.title(song: label), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: out, options: p.shortOptions, framing: p.shortOptions.framing[clip] ?? ShortFraming(), sharpen: p.sharpenClips, ambient: p.ambient)
+                                  title: p.shortOptions.title(song: label), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: out, options: p.shortOptions, framing: p.shortOptions.framing[clip] ?? ShortFraming(), sharpen: p.sharpenClips, ambient: p.ambient, opening: opening(p, clip: clip, dir: dir))
             try shortListing(p, track: k).write(to: folder.appendingPathComponent(name + " – YouTube.txt"), atomically: true, encoding: .utf8)
             made.append(out)
         }
@@ -180,10 +180,10 @@ extension LoopVideo {
             let len = min(5, max(0.5, song.seconds - start))
             let effSong: URL? = validRep ?? (p.includeMusic ? dir.appendingPathComponent(song.file) : nil)
             let effWin: (Double, Double) = validRep != nil ? (0, min(len, max(0.5, CMTimeGetSeconds(AVURLAsset(url: validRep!).duration)))) : (effSong != nil ? (start, len) : (0, len))
-            try await renderShort(song: effSong, window: effWin, clip: dir.appendingPathComponent(file), trim: p.trims[file] ?? ClipTrim(), title: p.shortOptions.title(song: songName(song.title, 0)), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: output, options: p.shortOptions, framing: p.shortOptions.framing[file] ?? ShortFraming(), W: 360, H: 640, ambient: p.ambient)
+            try await renderShort(song: effSong, window: effWin, clip: dir.appendingPathComponent(file), trim: p.trims[file] ?? ClipTrim(), title: p.shortOptions.title(song: songName(song.title, 0)), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: p.tracks.count > 1), output: output, options: p.shortOptions, framing: p.shortOptions.framing[file] ?? ShortFraming(), W: 360, H: 640, ambient: p.ambient, opening: opening(p, clip: file, dir: dir))
         } else {
             let effWin: (Double, Double) = validRep.map { (0, min(5, max(0.5, CMTimeGetSeconds(AVURLAsset(url: $0).duration)))) } ?? (0, 5)
-            try await renderShort(song: validRep, window: effWin, clip: dir.appendingPathComponent(file), trim: p.trims[file] ?? ClipTrim(), title: p.shortOptions.title(song: p.shownTitle), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: false), output: output, options: p.shortOptions, framing: p.shortOptions.framing[file] ?? ShortFraming(), W: 360, H: 640, ambient: p.ambient)
+            try await renderShort(song: validRep, window: effWin, clip: dir.appendingPathComponent(file), trim: p.trims[file] ?? ClipTrim(), title: p.shortOptions.title(song: p.shownTitle), subtitle: p.shortOptions.subtitle(project: p.shownTitle, playlist: false), output: output, options: p.shortOptions, framing: p.shortOptions.framing[file] ?? ShortFraming(), W: 360, H: 640, ambient: p.ambient, opening: opening(p, clip: file, dir: dir))
         }
     }
 
@@ -209,7 +209,7 @@ extension LoopVideo {
     }
 
     /// One upright Short: full-screen crop or whole-scene fit, optional independent text, and the song stretch (and/or ambient soundscape) with fades.
-    static func renderShort(song: URL?, window: (start: Double, length: Double), clip: URL, trim: ClipTrim, title: String, subtitle: String, output: URL, options: LoopShortOptions = LoopShortOptions(), framing: ShortFraming = ShortFraming(), W: Int = 1080, H: Int = 1920, sharpen: Bool = true, ambient: AmbientMix? = nil) async throws {
+    static func renderShort(song: URL?, window: (start: Double, length: Double), clip: URL, trim: ClipTrim, title: String, subtitle: String, output: URL, options: LoopShortOptions = LoopShortOptions(), framing: ShortFraming = ShortFraming(), W: Int = 1080, H: Int = 1920, sharpen: Bool = true, ambient: AmbientMix? = nil, opening: (file: URL, end: Double)? = nil) async throws {
         let fgH = Int(Double(H) * 608 / 1920)
         let asset = AVURLAsset(url: clip)
         let track = try await asset.loadTracks(withMediaType: .video).first
@@ -218,7 +218,7 @@ extension LoopVideo {
         let upright = natural.applying(transform)
         let source = CGSize(width: max(1, abs(upright.width)), height: max(1, abs(upright.height)))
         let crop = LoopShortOptions.crop(source: source, canvas: CGSize(width: W, height: H), framing: framing)
-        let painter = LoopPainter(clip: clip, W: options.fillScreen ? Int(crop.width.rounded()) : W, H: options.fillScreen ? Int(crop.height.rounded()) : fgH, title: nil, trim: trim, sharpen: sharpen)
+        let painter = LoopPainter(clip: clip, W: options.fillScreen ? Int(crop.width.rounded()) : W, H: options.fillScreen ? Int(crop.height.rounded()) : fgH, title: nil, trim: trim, sharpen: sharpen, opening: opening)
         let period = max(fps, Int((painter.period * Double(fps)).rounded()))
         let para = NSMutableParagraphStyle(); para.alignment = .center
         let titleImg = title.isEmpty ? nil : renderTextImage(NSAttributedString(string: title, attributes: [.font: serifFont(size: CGFloat(W) * 84 / 1080, weight: .semibold), .foregroundColor: NSColor.white, .paragraphStyle: para]),
@@ -289,7 +289,7 @@ extension LoopVideo {
                     if options.fillScreen {
                         paint(pb) { ctx in
                             ctx.saveGState(); ctx.translateBy(x: crop.minX, y: crop.minY)
-                            painter.draw(loopTime: Double(vi % period) / Double(fps), ctx: ctx)
+                            painter.drawSinceOpening(vi, period: period, ctx: ctx)
                             ctx.restoreGState()
                             if let titleImg {
                                 ctx.draw(titleImg, in: CGRect(x: (Double(W) - Double(titleImg.width)) / 2, y: Double(H) * 0.82 - Double(titleImg.height), width: Double(titleImg.width), height: Double(titleImg.height)))
@@ -301,7 +301,7 @@ extension LoopVideo {
                         }
                         adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(vi), timescale: CMTimeScale(fps)))
                     } else {
-                    painter.draw(loopTime: Double(vi % period) / Double(fps), ctx: fgCtx)
+                    painter.drawSinceOpening(vi, period: period, ctx: fgCtx)
                     if let fg = fgCtx.makeImage() {
                         let t = Double(vi) / Double(fps)
                         let fade = min(1, min(t / 0.6, (window.length - t) / 1.2))

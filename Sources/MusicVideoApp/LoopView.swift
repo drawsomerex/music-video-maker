@@ -33,6 +33,7 @@ struct LoopView: View {
     @State private var ideas: [String] = []
     @State private var ideasBusy = false
     @State private var confirmClip = false
+    @State private var confirmFlight = false
     @State private var customHours = 2.0
     @State private var pictureTargeted = false
     @State private var clipTargeted = false
@@ -433,22 +434,39 @@ struct LoopView: View {
                 Text(ClipOptions.durationExplanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 SharpenClipsRow(isOn: bind(\.sharpenClips), disabled: working)
                 FlightControls(on: bind(\.allowTravel), words: bind(\.flyTo), busy: working)
-                if p.allowTravel { Text("A flight clip is at least 10 seconds: there, a short rest, and back (≈ \(OpenRouter.formatUSD(model.loopClipPrice))). Watch each one; the video maker can still get it wrong.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                if let c = p.clip, (p.allowTravel ? p.flyTo : nil) != p.clipFlights[c] {
-                    Label("The clip you have was made with different flight settings. Press “Make another clip” to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                if p.allowTravel {
+                    Picker("What should the bird do?", selection: bind(\.flightStays)) {
+                        Text("Fly over once and stay there").tag(true)
+                        Text("Fly there and back, again and again").tag(false)
+                    }.pickerStyle(.radioGroup).disabled(working)
+                    Text(p.flightStays
+                         ? "Two steps. First the flight (≈ \(OpenRouter.formatUSD(model.loopFlightPrice))). You watch it, and only if you like it the app makes the bird resting at its new spot (≈ \(OpenRouter.formatUSD(model.loopRestPrice))). Together ≈ \(OpenRouter.formatUSD(model.loopFlightPrice + model.loopRestPrice)). The bird flies once, then rests for the rest of the video."
+                         : "A flight clip is at least 10 seconds: there, a short rest, and back (≈ \(OpenRouter.formatUSD(model.loopClipPrice))). Watch each one; the video maker can still get it wrong.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                if let c = p.clip, p.flightDraft == nil, (p.allowTravel ? p.flyTo : nil) != p.clipFlights[c] || (p.allowTravel && p.flightStays != (p.openings[c] != nil)) {
+                    Label("The clip you have was made with different flight settings. Make a new one to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                if let f = p.flightDraft { flightQuestion(f) }
                 ClipFirstFrameView(file: model.loopFile(p.picture), isLoop: true)
                 }
                 HStack(alignment: .top, spacing: 14) {
                     if part != .sceneClip { clipWell }      // the New Design's Scenes stage shows the loop on its canvas
                     VStack(alignment: .leading, spacing: 8) {
                         if moveStyle == 0 {
+if p.allowTravel && p.flightStays {
+    if p.flightDraft == nil {
+        Button { confirmFlight = true } label: { Label("Make the flight (step 1 of 2, ≈ \(OpenRouter.formatUSD(model.loopFlightPrice)))", systemImage: "bird") }
+            .buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
+    }
+} else {
 Button {
     if p.allowTravel { confirmClip = true }
     else { model.checkClipsThen([ClipRisk.Item(label: "This scene", idea: p.scene, motion: p.motion)], kind: .loop) { confirmClip = true } }
 } label: { Label(p.clip == nil ? "Make the loop clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))" : "Make another clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))", systemImage: "film") }
                             .buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
                             .help(p.picture == nil ? "Add or draw the picture first." : "Makes the chosen length from the picture. You see the price first.")
+}
 }
 if moveStyle == 1 {
 Button { model.loopUseKenBurns() } label: { Label("Make the camera move clip (free)", systemImage: "camera.viewfinder") }.buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
@@ -505,6 +523,12 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
         }
         .onAppear { syncMoveStyle() }
         .onChange(of: p.clip) { _, _ in syncMoveStyle() }
+        .confirmationDialog("Make the flight?", isPresented: $confirmFlight, titleVisibility: .visible) {
+            Button("Make the flight (≈ \(OpenRouter.formatUSD(model.loopFlightPrice)))") { model.loopMakeFlight() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This is step 1 of 2. The flight costs about \(OpenRouter.formatUSD(model.loopFlightPrice)). If you like it, the resting clip costs about \(OpenRouter.formatUSD(model.loopRestPrice)) more (about \(OpenRouter.formatUSD(model.loopFlightPrice + model.loopRestPrice)) in all). It takes a few minutes; you can keep working.")
+        }
         .confirmationDialog("Make the loop clip?", isPresented: $confirmClip, titleVisibility: .visible) {
             Button("Make it (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))") { model.loopMakeClip() }
             Button("Cancel", role: .cancel) {}
@@ -512,6 +536,21 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
             Text(loopClipConfirmation)
         }
     }
+    /// Step 2 of "Fly over once and stay there": watch the flight, then decide.
+    func flightQuestion(_ f: FlightDraft) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Did the bird land where you wanted?").font(.headline)
+            if let u = model.loopFile(f.file) {
+                LoopingPlayer(url: u).aspectRatio(16.0 / 9, contentMode: .fit).frame(maxWidth: 480).id(f.file)
+                Button("Watch it full screen") { FullScreenPlayer.show(u, title: "The flight", loop: true, muted: true) }
+            }
+            Text("(It repeats here so you can look again. In your video it flies only once.)").font(.caption).foregroundStyle(.secondary)
+            Button("Yes, make it rest there (≈ \(OpenRouter.formatUSD(model.loopRestPrice)))") { model.loopMakeRestingClip() }.buttonStyle(.borderedProminent)
+            Button("No, try the flight again (≈ \(OpenRouter.formatUSD(model.loopFlightPrice)))") { model.loopMakeFlight() }
+            Button("Stop (keep what I had)") { model.loopDropFlight() }
+        }.disabled(working).padding(10).background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.1)))
+    }
+
     /// Shows the kind of clip the scene has now (so a scene with a Ken Burns clip opens on that choice).
     private func syncMoveStyle() {
         guard let c = p.clip, let q = p.versionQualities[c] else { return }

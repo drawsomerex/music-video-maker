@@ -452,7 +452,7 @@ struct MVideo: AsyncParsableCommand {
             if LoopVideo.checkIfNeeded(&p, dir: dir) { try LoopVideo.saveChecked(p, dir) }
             if previewOnly {
                 let o = dir.appendingPathComponent("loop-preview.mp4")
-                try await LoopVideo.makePreview(clip: dir.appendingPathComponent(cl), output: o, trim: p.trim); print("✅ \(o.path)"); return
+                try await LoopVideo.makePreview(clip: dir.appendingPathComponent(cl), output: o, trim: p.trim, opening: LoopVideo.opening(p, clip: cl, dir: dir)); print("✅ \(o.path)"); return
             }
             let o = out.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) } ?? dir.appendingPathComponent("\(p.title).mp4")
             let t0 = Date()

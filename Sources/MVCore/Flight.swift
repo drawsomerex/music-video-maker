@@ -28,6 +28,11 @@ public enum Flight {
         return ["to ", "from ", "onto ", "into ", "across ", "over ", "up ", "down "].contains(where: low.hasPrefix) ? t : "to " + t
     }
 
+    /// The calm loop after a one-way flight. It never mentions the scene or where the bird came from: the landed picture itself says where it is.
+    public static let restingPrompt = "The bird rests quietly exactly where it is in the picture: it breathes, turns its head a little and settles its feathers, and stays on the same spot for the whole clip. " +
+        "It does not take off or move to another place. Exactly one bird, whole and solid: no copies, no ghosting. " +
+        "Static locked camera: no pan, no tilt, no zoom, no cuts. The background, light and colours stay as in the picture; leaves or water may stir gently. The clip ends exactly as in the first frame. No text."
+
     /// The looping video's clip length with a flight: your choice, but at least 10 s (10 when you haven't chosen).
     public static func loopLength(_ chosen: Int?) -> Int { max(loopSeconds, OpenRouterVideo.clipSeconds(forSectionSeconds: Double(chosen ?? loopSeconds))) }
 }

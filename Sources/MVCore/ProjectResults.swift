@@ -48,7 +48,7 @@ extension LoopVideo {
     static let projectWriteLock = NSRecursiveLock()
 
     public static func videoCostDelta(_ done: LoopProject, startedFrom before: LoopProject, mergingInto current: LoopProject) -> Double {
-        let duplicate = done.clips.filter { !before.clips.contains($0) && current.clips.contains($0) }.reduce(0) { $0 + (done.versionCosts[$1] ?? 0) }
+        let duplicate = done.ownedClipFiles.filter { !before.ownedClipFiles.contains($0) && current.ownedClipFiles.contains($0) }.reduce(0) { $0 + (done.versionCosts[$1] ?? 0) }
         return max(0, done.videoUSD - before.videoUSD - duplicate)
     }
 
@@ -57,14 +57,14 @@ extension LoopVideo {
         projectWriteLock.lock(); defer { projectWriteLock.unlock() }
         guard isLoopProject(dir) else { try saveChecked(done, dir); return }
         let current = try load(dir)
-        let duplicateProviderCost = done.clips.filter { !before.clips.contains($0) && current.clips.contains($0) }.reduce(0) { $0 + (done.versionCosts[$1] ?? 0) }
+        let duplicateProviderCost = done.ownedClipFiles.filter { !before.ownedClipFiles.contains($0) && current.ownedClipFiles.contains($0) }.reduce(0) { $0 + (done.versionCosts[$1] ?? 0) }
         guard current.id == before.id else { throw MVError("The original looping-project identity changed. New media stays in its original folder.") }
         func object(_ project: LoopProject) throws -> [String: Any] { try JSONSerialization.jsonObject(with: JSONEncoder().encode(project)) as! [String: Any] }
         let base = try object(before), result = try object(done)
         var latest = try object(current)
         func same(_ a: Any?, _ b: Any?) -> Bool { NSDictionary(dictionary: ["value": a ?? NSNull()]).isEqual(to: ["value": b ?? NSNull()]) }
         let money = Set(["imagesUSD", "videoUSD", "pictureCount"])
-        let originals = Set(["pictures", "clips", "enhanced", "enlarged"])
+        let originals = Set(["pictures", "clips", "flights", "enhanced", "enlarged"])
         for key in Set(base.keys).union(result.keys) where !same(result[key], base[key]) {
             guard let value = result[key] else {
                 if same(latest[key], base[key]) { latest.removeValue(forKey: key) }

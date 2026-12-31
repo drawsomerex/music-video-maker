@@ -395,7 +395,7 @@ extension AppModel {
                 if q.sceneClips.count > 1 && q.sceneChange == .never { q.sceneChange = q.tracks.count > 1 ? .songs : .time }
                 LoopVideo.save(q, d)
                 await phase("Automatic: making the loop preview…")
-                try await LoopVideo.makePreview(clip: d.appendingPathComponent(first), output: d.appendingPathComponent("preview-" + (first as NSString).deletingPathExtension + ".mp4"), trim: q.trims[first] ?? ClipTrim())
+                try await LoopVideo.makePreview(clip: d.appendingPathComponent(first), output: d.appendingPathComponent("preview-" + (first as NSString).deletingPathExtension + ".mp4"), trim: q.trims[first] ?? ClipTrim(), opening: LoopVideo.opening(q, clip: first, dir: d))
             }
             await MainActor.run { self?.directorRun = nil; self?.loopAutoFinished = true }
             return q

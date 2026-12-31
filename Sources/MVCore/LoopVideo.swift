@@ -176,6 +176,10 @@ public struct LoopProject: Codable, Equatable {
     public var allowTravel = false               // "Fly from one spot to another" (see Flight.swift)
     public var flyTo = ""                        // where the bird or animal should fly to
     public var clipFlights: [String: String] = [:]   // flight clip → the "where should it fly" words it was made with
+    public var flightStays = false              // "Fly over once and stay there" (see LoopStays.swift); false = there and back
+    public var flights: [String] = []           // every one-way flight bought (originals; not scenes)
+    public var flightDraft: FlightDraft?        // a bought flight waiting for "Did the bird land where you wanted?"
+    public var openings: [String: LoopOpening] = [:]   // resting clip → the flight that plays once before it
     public var pendingJob: String?              // a video clip job that was paid for but not collected yet (the app was closed)
     public var hours = 1.0
     public var imagesUSD = 0.0, videoUSD = 0.0, pictureCount = 0
@@ -198,7 +202,7 @@ public struct LoopProject: Codable, Equatable {
     public init() {}
     public var shownTitle: String { screenTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? title : screenTitle }
 
-    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, includeMusic, exportAudioFile, exportAudioName, exportHeight, exportHEVC, stillClouds, allowTravel, flyTo, clipFlights, cameraShots }
+    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, includeMusic, exportAudioFile, exportAudioName, exportHeight, exportHEVC, stillClouds, allowTravel, flyTo, clipFlights, cameraShots, flightStays, flights, flightDraft, openings }
     public init(from d: Decoder) throws {                          // every field has a default, so older loop projects always open
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -230,6 +234,10 @@ public struct LoopProject: Codable, Equatable {
         allowTravel = try c.decodeIfPresent(Bool.self, forKey: .allowTravel) ?? false
         flyTo = try c.decodeIfPresent(String.self, forKey: .flyTo) ?? ""
         clipFlights = try c.decodeIfPresent([String: String].self, forKey: .clipFlights) ?? [:]
+        flightStays = try c.decodeIfPresent(Bool.self, forKey: .flightStays) ?? false
+        flights = try c.decodeIfPresent([String].self, forKey: .flights) ?? []
+        flightDraft = (try? c.decodeIfPresent(FlightDraft.self, forKey: .flightDraft)) ?? nil
+        openings = (try? c.decodeIfPresent([String: LoopOpening].self, forKey: .openings)) ?? [:]
         kenBurnsPaths = try c.decodeIfPresent([String: LoopVideo.KenBurnsPath].self, forKey: .kenBurnsPaths) ?? [:]
         cameraShots = ((try? c.decodeIfPresent([String: CameraShot].self, forKey: .cameraShots)) ?? nil) ?? [:]     // a newer or damaged move never stops a project opening
         subject = try c.decodeIfPresent(String.self, forKey: .subject)
@@ -741,13 +749,15 @@ public enum LoopVideo {
 
     /// Makes the selected loop clip from the picture in use. The order is recorded the moment it is placed, so a paid clip is never lost.
     public static func makeClip(_ p: inout LoopProject, dir: URL, config: Config = .load(), onPhase: ((String) -> Void)? = nil) async throws {
-        guard pendingLoopJobs(dir).allSatisfy({ p.clips.contains(clipFile(job: $0.id)) }), p.pendingJob == nil else { throw MVError("A paid clip is still pending. Reopen this project to recover it before ordering another clip.") }
+        guard pendingLoopJobs(dir).allSatisfy({ p.ownedClipFiles.contains(clipFile(job: $0.id)) }), p.pendingJob == nil else { throw MVError("A paid clip is still pending. Reopen this project to recover it before ordering another clip.") }
         guard let pic = p.picture, let frame = Pipeline.firstFrameJPEG(file: dir.appendingPathComponent(pic)) else { throw MVError("Make or add the picture first. The clip starts from it.") }
         let scene = p.scene.trimmingCharacters(in: .whitespacesAndNewlines)
         var options = ClipOptions(seconds: p.clipLength)
-        if p.allowTravel { options.seconds = Flight.loopLength(p.clipLength); options.flyTo = p.flyTo }
+        // "stay there" is only bought one step at a time (makeFlight, then makeRestingClip); anything automatic makes an ordinary calm loop
+        let flying = p.allowTravel && !p.flightStays
+        if flying { options.seconds = Flight.loopLength(p.clipLength); options.flyTo = p.flyTo }
         // a flight's words go as they are: the prompt check could rewrite the flight away
-        let brief = p.allowTravel ? Flight.clipPrompt(to: p.flyTo, returning: true)
+        let brief = flying ? Flight.clipPrompt(to: p.flyTo, returning: true)
             : await PromptCheck.fix(clipPrompt(scene: scene, motion: p.motion, style: p.style, seconds: options.generatedSeconds(), stillClouds: p.stillClouds), scene: scene, kind: .clip, apiKey: config.openRouterKey)
         // Anchor both first_frame and last_frame to the same hero picture for a native seamless loop!
         let clip = try await OpenRouterVideo.generate(prompt: brief, firstFrameJPEG: frame, lastFrameJPEG: frame, seconds: options.generatedSeconds(), apiKey: config.openRouterKey,
@@ -768,7 +778,7 @@ public enum LoopVideo {
     /// Generates a smooth 5-second morph transition clip between two scene pictures using TBC Mischief 2 (`first_frame` → `last_frame`, $0.10).
     /// The order is recorded like any paid clip, so it can be collected later; the clip joins the ones the long video changes between.
     public static func makeMorphTransition(_ p: inout LoopProject, from startPic: String, to endPic: String, dir: URL, config: Config = .load(), onPhase: ((String) -> Void)? = nil) async throws {
-        guard pendingLoopJobs(dir).allSatisfy({ p.clips.contains(clipFile(job: $0.id)) }), p.pendingJob == nil else { throw MVError("A paid clip is still pending. Reopen this project to recover it before ordering another clip.") }
+        guard pendingLoopJobs(dir).allSatisfy({ p.ownedClipFiles.contains(clipFile(job: $0.id)) }), p.pendingJob == nil else { throw MVError("A paid clip is still pending. Reopen this project to recover it before ordering another clip.") }
         guard let f1 = Pipeline.firstFrameJPEG(file: dir.appendingPathComponent(startPic)),
               let f2 = Pipeline.firstFrameJPEG(file: dir.appendingPathComponent(endPic)) else {
             throw MVError("Both scene pictures must be readable to create a morph transition.")
@@ -785,11 +795,27 @@ public enum LoopVideo {
     static func keepClip(_ p: inout LoopProject, dir: URL, data: Data, cost: Double, config: Config, jobID: String? = nil) throws {
         let taskBase = p
         let name = "clip-" + (jobID.map { String(stableSeed($0)) } ?? UUID().uuidString) + ".mp4"
-        if p.clips.contains(name) { p.pendingJob = nil; p.pendingOptions = nil; try saveMediaResult(p, startedFrom: taskBase, dir: dir); return }
+        if p.ownedClipFiles.contains(name) { p.pendingJob = nil; p.pendingOptions = nil; try saveMediaResult(p, startedFrom: taskBase, dir: dir); return }
         try data.write(to: dir.appendingPathComponent(name))
         _ = PictureLibrary.saveClip(dir.appendingPathComponent(name), pictureName: nil, title: p.title, config: config)
         p.versionCosts[name] = cost; p.versionQualities[name] = OpenRouterVideo.resolution
         p.videoUSD += cost; p.pendingJob = nil
+        let job = pendingLoopJobs(dir).first { $0.id == jobID }
+        if job?.role == "flight" {          // not a scene: it waits for your answer
+            p.flights.append(name)
+            p.flightDraft = FlightDraft(file: name, words: job?.options.flyTo ?? "", end: Flight.settledEnd(dir.appendingPathComponent(name)))
+            p.pendingOptions = nil; try saveMediaResult(p, startedFrom: taskBase, dir: dir); return
+        }
+        if job?.role == "rest", let opening = job?.opening {
+            p.clips.append(name); p.clip = name
+            p.openings[name] = opening; p.clipFlights[name] = job?.options.flyTo ?? ""; p.clipWarning = nil
+            if let f = p.flightDraft, f.file == opening.file { p.flightDraft = nil }
+            p.trims[name] = nativeJoin(dir.appendingPathComponent(name)) ?? ClipTrim(blend: 0.25)
+            p.loopScores[name] = 0; p.loopDrift[name] = 0
+            var list = p.sceneClips.filter { p.clips.contains($0) }
+            if !list.isEmpty, !list.contains(name) { list.append(name); p.sceneClips = list }
+            p.pendingOptions = nil; try saveMediaResult(p, startedFrom: taskBase, dir: dir); return
+        }
         if pendingLoopJobs(dir).contains(where: { $0.id == jobID && $0.morph == true }) {
             // added to the clips the video changes between; the clip in use stays the one in use
             var list = sceneClips(p); p.clips.append(name); list.append(name)
@@ -826,7 +852,7 @@ public enum LoopVideo {
                     p.pendingOptions = job.options
                     try keepClip(&p, dir: dir, data: data, cost: cost ?? job.options.price(perSecond768: OpenRouterVideo.fallbackPricePerSecond), config: config, jobID: job.id)
                     // Live-state acknowledgement clears the ledger after the UI has retained this original.
-                    notes.append("The paid loop clip has been collected and is now in use.")
+                    notes.append(job.role == "flight" ? "The paid flight has been collected. Watch it on the loop clip card and say whether the bird landed where you wanted." : "The paid loop clip has been collected and is now in use.")
                 } catch { notes.append("The paid job is kept for recovery: " + error.localizedDescription) }
             case .failed:
                 do { try removeLoopJob(job.id, dir: dir); notes.append("A pending loop clip failed at TBC Mischief 2. Check OpenRouter activity before ordering again.") } catch { notes.append(error.localizedDescription) }
@@ -1174,7 +1200,12 @@ public enum LoopVideo {
         let blend: LoopBlend?
         let W: Int, H: Int
         let intro: IntroLayer?
-        init(clip: URL, W: Int, H: Int, title: String?, trim: ClipTrim = ClipTrim(), sharpen: Bool = true) {
+        /// A one-way flight played once, straight through, before the loop (nil = none). `openingFrames` is its length at the video's frame rate.
+        let opening: VideoClipSource?
+        let openingEnd: Double
+        var openingFrames: Int { opening == nil ? 0 : max(1, Int((openingEnd * Double(LoopVideo.fps)).rounded())) }
+        static let handover = 0.25
+        init(clip: URL, W: Int, H: Int, title: String?, trim: ClipTrim = ClipTrim(), sharpen: Bool = true, opening flight: (file: URL, end: Double)? = nil) {
             let length = CMTimeGetSeconds(AVURLAsset(url: clip).duration)
             let (s, P, f) = LoopVideo.loopTimes(trim, length: length.isFinite && length > 0 ? length : 15)
             let b = LoopVideo.loopBlend(clip, trim: trim)
@@ -1189,6 +1220,8 @@ public enum LoopVideo {
                 late.gain = g; early.gain = g
             }
             start = s; period = P; fade = f; blend = b
+            opening = flight.map { VideoClipSource(url: $0.file, maxPixel: min(4096, max(W, H)), sharpenFor: target) }
+            openingEnd = flight?.end ?? 0
             self.W = W; self.H = H
             intro = title.map { IntroLayer(title: $0, subject: "", W: W, H: H, end: 8) }
         }
@@ -1234,6 +1267,30 @@ public enum LoopVideo {
             }
             drawOverlays(ctx: ctx, titleTime: titleTime, fadeToBlack: fadeToBlack, fadeFromBlack: fadeFromBlack, cards: cards)
         }
+        /// The flight `t` seconds in (held on its first and on its landed picture outside that).
+        func drawOpening(_ t: Double, ctx: CGContext) {
+            ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+            guard let img = opening?.frame(at: max(0, min(t, openingEnd))) else { return }
+            let iw = Double(img.width), ih = Double(img.height), target = Double(W) / Double(H)
+            let rw = iw / ih > target ? ih * target : iw, rh = rw / target, s = Double(W) / rw
+            ctx.draw(img, in: CGRect(x: -(iw - rw) / 2 * s, y: -(ih - rh) / 2 * s, width: iw * s, height: ih * s))
+        }
+        /// One moment of "flight, then the resting loop": `frame` counts from the start of the flight.
+        func drawSinceOpening(_ frame: Int, period: Int, ctx: CGContext) {
+            let n = openingFrames
+            if frame < n { drawOpening(Double(frame) / Double(LoopVideo.fps), ctx: ctx); return }
+            drawLoop(Double((frame - n) % max(1, period)) / Double(LoopVideo.fps), ctx: ctx)
+            drawHandover(Double(frame - n) / Double(LoopVideo.fps), ctx: ctx)
+        }
+        /// A quarter-second dissolve from the landed picture into the resting loop, so a slight difference in colour never jumps.
+        func drawHandover(_ since: Double, ctx: CGContext) {
+            guard opening != nil, since >= 0, since < Self.handover, let img = opening?.frame(at: openingEnd) else { return }
+            ctx.saveGState(); ctx.setAlpha(CGFloat(1 - since / Self.handover))
+            let iw = Double(img.width), ih = Double(img.height), target = Double(W) / Double(H)
+            let rw = iw / ih > target ? ih * target : iw, rh = rw / target, s = Double(W) / rw
+            ctx.draw(img, in: CGRect(x: -(iw - rw) / 2 * s, y: -(ih - rh) / 2 * s, width: iw * s, height: ih * s))
+            ctx.restoreGState()
+        }
         /// The loop picture alone at loop time `t`.
         func drawLoop(_ t: Double, ctx: CGContext) {
             ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
@@ -1269,10 +1326,10 @@ public enum LoopVideo {
 
     /// The loop on its own (one period, no title, no sound), for watching in the app: it repeats exactly like it will in the long video.
     /// Full size, so it can be watched full screen and zoomed into.
-    public static func makePreview(clip: URL, output: URL, trim: ClipTrim = ClipTrim(), width: Int = 1920, height: Int = 1080, sharpen: Bool = true) async throws {
-        let painter = LoopPainter(clip: clip, W: width, H: height, title: nil, trim: trim, sharpen: sharpen)
-        let frames = Int((painter.period * Double(fps)).rounded())
-        try await writePreview(frames: frames, width: width, height: height, output: output) { painter.draw(loopTime: Double($0) / Double(fps), ctx: $1) }
+    public static func makePreview(clip: URL, output: URL, trim: ClipTrim = ClipTrim(), width: Int = 1920, height: Int = 1080, sharpen: Bool = true, opening: (file: URL, end: Double)? = nil) async throws {
+        let painter = LoopPainter(clip: clip, W: width, H: height, title: nil, trim: trim, sharpen: sharpen, opening: opening)
+        let period = Int((painter.period * Double(fps)).rounded())
+        try await writePreview(frames: painter.openingFrames + period, width: width, height: height, output: output) { painter.drawSinceOpening($0, period: period, ctx: $1) }
     }
 
     /// Just the join: the last seconds of the loop and the first seconds again, drawn by the same painter as the loop preview, the long video and the
@@ -1459,6 +1516,7 @@ public enum LoopVideo {
         var ranges: [(Int, Int)] = [(0, ceilGrid(Int(((showTitle ? titleScreenEnd : 0) + 1.6) * Double(fps))))]
         for c in cards { ranges.append((floorGrid(Int(c.start * Double(fps))), ceilGrid(Int(ceil((c.start + cardSeconds) * Double(fps))) + 1))) }
         for c in scenes.changes { ranges.append((floorGrid(c.0), ceilGrid(c.1))) }          // the cross-fades between scenes
+        for c in scenes.openingRanges { ranges.append((floorGrid(c.0), ceilGrid(c.1))) }     // the one-time flights
         ranges.append((floorGrid(Int(plan.fadeStart * Double(fps)) - fps / 5), totalFrames))
         ranges.sort { $0.0 < $1.0 }
         var merged: [(Int, Int)] = []

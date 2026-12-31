@@ -194,6 +194,9 @@ extension AppModel {
                         cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { old, _ in old }
                         cur.clipFlights.merge(done.clipFlights) { old, _ in old }
+                        for file in done.flights where !cur.flights.contains(file) { cur.flights.append(file) }
+                        cur.openings.merge(done.openings) { old, _ in old }
+                        if cur.flightDraft == p0.flightDraft { cur.flightDraft = done.flightDraft }
                         loopProject = cur; persistLoop()
                     }
                     return
@@ -211,6 +214,9 @@ extension AppModel {
                     cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { _, new in new }
                     cur.clipFlights.merge(done.clipFlights) { _, new in new }
+                    for file in done.flights where !cur.flights.contains(file) { cur.flights.append(file) }
+                    cur.openings.merge(done.openings) { _, new in new }
+                    if cur.flightDraft == p0.flightDraft { cur.flightDraft = done.flightDraft }
                     cur.motion = done.motion != p0.motion ? done.motion : cur.motion
                     if done.style != p0.style && cur.style == p0.style { cur.style = done.style }
                     if cur.nextFocus == p0.nextFocus { cur.nextFocus = done.nextFocus }
@@ -320,7 +326,7 @@ extension AppModel {
                 if q.sceneChange == .never { q.sceneChange = q.tracks.count > 1 ? .songs : .time }
                 if let f = first { q.clip = f }                      // the video still starts with the first scene
                 LoopVideo.save(q, d)
-                try await LoopVideo.makePreview(clip: d.appendingPathComponent(new), output: d.appendingPathComponent("preview-" + (new as NSString).deletingPathExtension + ".mp4"), trim: q.trims[new] ?? ClipTrim(), sharpen: q.sharpenClips)
+                try await LoopVideo.makePreview(clip: d.appendingPathComponent(new), output: d.appendingPathComponent("preview-" + (new as NSString).deletingPathExtension + ".mp4"), trim: q.trims[new] ?? ClipTrim(), sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: new, dir: d))
             }
             return q
         }
@@ -364,8 +370,43 @@ extension AppModel {
 
     // MARK: the clip
     var loopClipPrice: Double {
-        return LoopVideo.clipPrice(perSecond768: videoPricePerSecond, seconds: loopProject?.allowTravel == true ? Flight.loopLength(loopProject?.clipLength) : loopProject?.clipLength)
+        return LoopVideo.clipPrice(perSecond768: videoPricePerSecond, seconds: loopProject?.allowTravel == true && loopProject?.flightStays != true ? Flight.loopLength(loopProject?.clipLength) : loopProject?.clipLength)
     }
+
+    // MARK: "Fly over once and stay there": two orders, one at a time
+    var loopFlightPrice: Double { LoopVideo.clipPrice(perSecond768: videoPricePerSecond, seconds: Flight.loopSeconds) }
+    var loopRestPrice: Double { LoopVideo.clipPrice(perSecond768: videoPricePerSecond, seconds: loopProject?.clipLength) }
+
+    private func requireCredit(_ price: Double, _ cfg: Config) async throws {
+        if let rem = try? await OpenRouter.fetchCredits(apiKey: cfg.openRouterKey).remaining, rem < price {
+            throw MVError("This costs about \(OpenRouter.formatUSD(price)) but your OpenRouter credit is \(OpenRouter.formatCredits(rem)). Add credit and try again.")
+        }
+    }
+    func loopMakeFlight() {
+        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
+        config = Config.load()
+        let cfg = config, price = loopFlightPrice
+        runLoop("Making the bird's flight…", estimate: 240) { [weak self] p, d in
+            try await self?.requireCredit(price, cfg)
+            var q = p
+            try await LoopVideo.makeFlight(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } }
+            return q
+        }
+    }
+    func loopMakeRestingClip() {
+        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
+        config = Config.load()
+        let cfg = config, price = loopRestPrice
+        runLoop("Making the resting clip…", estimate: 240) { [weak self] p, d in
+            try await self?.requireCredit(price, cfg)
+            var q = p
+            try await LoopVideo.makeRestingClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } }
+            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d)) }
+            return q
+        }
+    }
+    /// "Stop": the video stays as it was. The bought flight stays in the project folder.
+    func loopDropFlight() { editLoop { $0.flightDraft = nil } }
 
     func loopMakeClip() {
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
@@ -377,7 +418,7 @@ extension AppModel {
             }
             var q = p
             try await LoopVideo.makeClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } }
-            if let c = q.clip { await MainActor.run { self?.loopJob?.phase = "Checking the clip and making the loop preview…" }; try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips) }
+            if let c = q.clip { await MainActor.run { self?.loopJob?.phase = "Checking the clip and making the loop preview…" }; try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d)) }
             return q
         }
     }
@@ -386,7 +427,7 @@ extension AppModel {
         let cfg = config
         runLoop("Checking the clip and making the loop preview…", estimate: 20) { p, d in
             let q = try await Task.detached(priority: .userInitiated) { var q = p; try LoopVideo.addClip(&q, dir: d, file: url, config: cfg); return q }.value
-            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips) }
+            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d)) }
             return q
         }
     }
@@ -397,7 +438,7 @@ extension AppModel {
         runLoop("Making a still clip from the picture…", estimate: 10) { p, d in
             var q = p
             try await LoopVideo.useStill(&q, dir: d, config: cfg)
-            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips) }
+            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d)) }
             return q
         }
     }
@@ -408,7 +449,7 @@ extension AppModel {
         runLoop("Making the camera move clip from the picture…", estimate: 40) { p, d in
             var q = p
             try await LoopVideo.useKenBurns(&q, dir: d, config: cfg)
-            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips) }
+            if let c = q.clip { try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d)) }
             return q
         }
     }
@@ -420,7 +461,7 @@ extension AppModel {
     func loopMakePreview(_ clip: String) {
         guard let d = loopDir else { return }
         runLoop("Making the loop preview…") { p, _ in
-            try await LoopVideo.makePreview(clip: d.appendingPathComponent(clip), output: d.appendingPathComponent("preview-" + (clip as NSString).deletingPathExtension + ".mp4"), trim: p.trims[clip] ?? ClipTrim()); return p
+            try await LoopVideo.makePreview(clip: d.appendingPathComponent(clip), output: d.appendingPathComponent("preview-" + (clip as NSString).deletingPathExtension + ".mp4"), trim: p.trims[clip] ?? ClipTrim(), opening: LoopVideo.opening(p, clip: clip, dir: d)); return p
         }
     }
     /// The part of the clip in use that loops. The preview is made again a moment after you stop moving the markers.
@@ -429,7 +470,7 @@ extension AppModel {
         guard let c = loopProject?.clip else { return }
         runLoop("Finding the best loop…") { p, d in
             let q = await Task.detached(priority: .userInitiated) { var q = p; LoopVideo.applyBestLoop(&q, clip: c, dir: d); LoopVideo.save(q, d); return q }.value
-            try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim); return q }
+            try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, opening: LoopVideo.opening(q, clip: c, dir: d)); return q }
     }
     func loopSetTrim(start: Double, end: Double?) {
         guard let c = loopProject?.clip else { return }
@@ -456,7 +497,7 @@ extension AppModel {
                 if let r = LoopVideo.bestLoop(url, within: within) { q.trims[c] = r.trim; q.loopScores[c] = r.score; q.loopDrift[c] = r.share }
                 q.clipWarning = "Left out \(String(format: "%.1f", from))–\(String(format: "%.1f", to)) seconds of the clip. The loop uses the longer good part (\(String(format: "%.1f", q.trims[c]?.start ?? 0))–\(String(format: "%.1f", q.trims[c]?.end ?? len)) s)."
                 LoopVideo.save(q, d); return q }.value
-            try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim); return q }
+            try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, opening: LoopVideo.opening(q, clip: c, dir: d)); return q }
     }
     /// A short video of just the join (the end of the loop running into its start), made by the same painter as the loop preview, the long video and the Shorts.
     func loopJoinPreview() async -> URL? {
@@ -491,7 +532,7 @@ extension AppModel {
             if let note = await LoopVideo.recoverClip(&p, dir: d, config: cfg) {
                 if loopDir == d, loopProject?.id == p.id { loopProject = (try? LoopVideo.load(d)) ?? p; if let saved = loopProject { try? LoopVideo.acknowledgeLoopJobs(saved, dir: d) } }
                 notice = note
-                if let c = p.clip, let u = loopPreviewURL(for: c), !FileManager.default.fileExists(atPath: u.path) { loopMakePreview(c) }
+                if let c = loopProject?.clip, let u = loopPreviewURL(for: c), !FileManager.default.fileExists(atPath: u.path) { loopMakePreview(c) }
             }
         }
     }

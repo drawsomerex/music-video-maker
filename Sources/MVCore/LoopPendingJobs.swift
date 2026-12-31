@@ -7,7 +7,9 @@ extension LoopVideo {
         public var options: ClipOptions
         public var started: Date
         public var morph: Bool?          // a picture-to-picture transition rather than the loop clip
-        public init(id: String, options: ClipOptions, started: Date = Date(), morph: Bool? = nil) { self.id = id; self.options = options; self.started = started; self.morph = morph }
+        public var role: String?         // "flight" (one way, waiting for your answer) or "rest" (the calm loop after it)
+        public var opening: LoopOpening? // for "rest": the flight it follows
+        public init(id: String, options: ClipOptions, started: Date = Date(), morph: Bool? = nil, role: String? = nil, opening: LoopOpening? = nil) { self.id = id; self.options = options; self.started = started; self.morph = morph; self.role = role; self.opening = opening }
     }
     private static let pendingLock = NSRecursiveLock()
     static func pendingLoopURL(_ dir: URL) -> URL { dir.appendingPathComponent("pending_loop_jobs.json") }
@@ -34,7 +36,7 @@ extension LoopVideo {
     public static func acknowledgeLoopJobs(_ project: LoopProject, dir: URL) throws {
         for job in pendingLoopJobs(dir) {
             let file = clipFile(job: job.id)
-            if project.clips.contains(file), FileManager.default.fileExists(atPath: dir.appendingPathComponent(file).path) { try removeLoopJob(job.id, dir: dir) }
+            if project.ownedClipFiles.contains(file), FileManager.default.fileExists(atPath: dir.appendingPathComponent(file).path) { try removeLoopJob(job.id, dir: dir) }
         }
     }
 

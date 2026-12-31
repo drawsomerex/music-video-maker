@@ -4,6 +4,8 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+### What you can do now
+- **Make the bird fly over once and stay there** (looping videos). Choose "Fly over once and stay there". First you make the flight and watch it; if the bird landed where you wanted, you then make it resting there. In the video it flies once and then stays. You see each price first. This has not yet been tried with the video maker. "Fly there and back" works as before.
 
 ## [2.0.25] - 2026-12-30
 ### What you can do now
