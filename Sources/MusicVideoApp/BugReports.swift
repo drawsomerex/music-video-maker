@@ -1,6 +1,6 @@
 // "Report a problem": anyone can tell the author about a bug from inside the app.
 //
-// How it works: the report goes to the author's own small relay (an n8n workflow, relay/README.md), which checks it and emails it to the author.
+// How it works: the report goes to the author's own small relay (a Google Apps Script, relay/apps-script/README.md), which adds it to a Google Sheet and emails the author.
 // The app holds no password or key (the relay's address only lets a report be sent, never read), and only what the person types plus the app
 // version, macOS version and Mac type is sent. Never songs, lyrics, files, folders or keys.
 import SwiftUI

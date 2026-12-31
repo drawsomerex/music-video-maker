@@ -88,12 +88,14 @@ final class LoopClipPromptTests: XCTestCase {
             }
             XCTAssertTrue(p.contains("takes off within the first second"))
             XCTAssertTrue(p.contains("static locked camera"))
+            XCTAssertEqual(p.contains("flies back"), returning)
         }
-        XCTAssertTrue(Flight.clipPrompt(to: "the right-hand branch", returning: false).contains("flies or travels to the right-hand branch."))
-        XCTAssertTrue(Flight.clipPrompt(to: "from the left branch to the right branch", returning: false).contains("flies or travels from the left branch to the right branch."))
+        XCTAssertTrue(Flight.clipPrompt(to: "the bare branch on the right", returning: true).hasPrefix("The bird flies from its perch to the bare branch on the right, rests there a moment, then flies back to its perch."))
+        XCTAssertTrue(Flight.clipPrompt(to: "from the left branch to the right branch", returning: false).hasPrefix("The bird flies from the left branch to the right branch and lands there."))
+        XCTAssertEqual(Flight.loopLength(nil), 10); XCTAssertEqual(Flight.loopLength(5), 10); XCTAssertEqual(Flight.loopLength(15), 15)
         let old = try JSONDecoder().decode(LoopProject.self, from: Data(#"{"id":"old","title":"Old","allowTravel":true}"#.utf8))
-        XCTAssertEqual(old.flyTo, ""); XCTAssertTrue(old.landings.isEmpty)
-        var p = LoopProject(); p.flyTo = "to the rock"; p.landings = ["a.jpg": "b.jpg"]
-        XCTAssertEqual(try JSONDecoder().decode(LoopProject.self, from: JSONEncoder().encode(p)).landings, ["a.jpg": "b.jpg"])
+        XCTAssertEqual(old.flyTo, ""); XCTAssertTrue(old.clipFlights.isEmpty)
+        var p = LoopProject(); p.flyTo = "to the rock"; p.clipFlights = ["a.mp4": "to the rock"]
+        XCTAssertEqual(try JSONDecoder().decode(LoopProject.self, from: JSONEncoder().encode(p)).clipFlights, ["a.mp4": "to the rock"])
     }
 }

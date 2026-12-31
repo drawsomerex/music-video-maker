@@ -6,7 +6,8 @@ extension LoopVideo {
         public var id: String
         public var options: ClipOptions
         public var started: Date
-        public init(id: String, options: ClipOptions, started: Date = Date()) { self.id = id; self.options = options; self.started = started }
+        public var morph: Bool?          // a picture-to-picture transition rather than the loop clip
+        public init(id: String, options: ClipOptions, started: Date = Date(), morph: Bool? = nil) { self.id = id; self.options = options; self.started = started; self.morph = morph }
     }
     private static let pendingLock = NSRecursiveLock()
     static func pendingLoopURL(_ dir: URL) -> URL { dir.appendingPathComponent("pending_loop_jobs.json") }

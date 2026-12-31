@@ -22,7 +22,7 @@ final class ClipSafetyTests: XCTestCase {
         for (seconds, gen) in [(3, 5), (5, 5), (8, 10), (15, 15)] {
             let o = ClipOptions(seconds: seconds)
             XCTAssertEqual(o.generatedSeconds(), gen)
-            XCTAssertEqual(o.usedSeconds(), seconds)
+            XCTAssertEqual(o.usedSeconds(), gen, "what is used is what is billed")
             XCTAssertEqual(o.price(perSecond768: 0.02), Double(gen) * 0.02, accuracy: 0.0001)
             XCTAssertEqual(ClipOptions(seconds: seconds, sharp: true).price(perSecond768: 0.02), Double(gen) * 0.02, accuracy: 0.0001)
         }

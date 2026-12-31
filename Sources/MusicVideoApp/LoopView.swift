@@ -109,7 +109,7 @@ struct LoopView: View {
         .sheet(isPresented: $showSubject) { FindPictureSheet(set: { model.loopSetReference($0) }) }
         .sheet(isPresented: $showLyria) {
             let ref = p.tracks.first.flatMap { t in model.loopDir?.appendingPathComponent(t.file) }
-            LyriaSheet(referenceAudioURL: ref, onSave: { url, name in
+            LyriaSheet(referenceAudioURL: ref, folder: model.loopDir, onSave: { url, name in
                 model.loopApplyReplacementAudio(from: url, displayName: "\(name).mp3")
             }, actionLabel: "Use as Export Audio")
             .environmentObject(model)
@@ -426,27 +426,18 @@ struct LoopView: View {
                      : "Still: the picture stays perfectly still. Free and instant.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if moveStyle == 1, let pic = p.picture { CameraDirectorView(picture: pic).id(pic) }
                 if moveStyle == 0 {
-                choice("Clip length", selection: Binding(get: { p.clipLength ?? 15 }, set: { length in model.editLoop { $0.clipLength = length } })) {
-                    Text("3 seconds").tag(3); Text("5 seconds").tag(5); Text("8 seconds").tag(8); Text("15 seconds").tag(15)
+                choice("Clip length", selection: Binding(get: { OpenRouterVideo.clipSeconds(forSectionSeconds: Double(p.clipLength ?? 15)) }, set: { length in model.editLoop { $0.clipLength = length } })) {
+                    ForEach(OpenRouterVideo.supportedDurations, id: \.self) { Text("\($0) seconds (≈ \(OpenRouter.formatUSD(Double($0) * model.videoPricePerSecond)))").tag($0) }
                 }.disabled(working)
-                    .help("Choose how much motion to loop. A 3-second choice uses part of a 5-second order; you pay for 5 seconds.")
-                Text(ClipOptions(seconds: p.clipLength).durationExplanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                choice("Clip quality", selection: bind(\.sharpClip)) {
-                    Text("Standard 768p → 1080p (≈ \(OpenRouter.formatUSD(LoopVideo.clipPrice(sharp: false, perSecond768: model.videoPricePerSecond, seconds: p.clipLength))))").tag(false)
-                    Text("Sharp 2K → 1080p (≈ \(OpenRouter.formatUSD(LoopVideo.clipPrice(sharp: true, perSecond768: model.videoPricePerSecond, seconds: p.clipLength))))").tag(true)
-                }
-                    .help("TBC Mischief 2 makes clips at 768p. Prices are list estimates; the actual billed cost is shown afterwards.")
-                Text("Either way the long video is 1080p. Standard is made at 768p and scaled up, so it's a little soft; Sharp is made at 2K and scaled down, so it has full 1080p detail.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .help("Choose how much motion to loop. You pay for the whole clip. Clips are made at 768p; the long video is 1080p or 4K.")
+                Text(ClipOptions.durationExplanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 SharpenClipsRow(isOn: bind(\.sharpenClips), disabled: working)
-                FlightControls(on: bind(\.allowTravel), words: bind(\.flyTo), start: model.loopFile(p.picture),
-                               landing: model.loopDir.flatMap { d in LoopVideo.landing(p, dir: d).map { d.appendingPathComponent($0) } }, busy: working,
-                               draw: { model.loopMakeLanding(bird: $0, spot: $1) }, chooseOwn: { model.loopChooseLanding() })
-                if p.allowTravel { Text("A flight clip is two 5-second clips, there and back, so it repeats without a jump. It ignores Clip length.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                if let c = p.clip, let d = model.loopDir, (p.allowTravel ? LoopVideo.landing(p, dir: d) : nil) != p.clipFlights[c] {
+                FlightControls(on: bind(\.allowTravel), words: bind(\.flyTo), busy: working)
+                if p.allowTravel { Text("A flight clip is at least 10 seconds: there, a short rest, and back (≈ \(OpenRouter.formatUSD(model.loopClipPrice))). Watch each one; the video maker can still get it wrong.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let c = p.clip, (p.allowTravel ? p.flyTo : nil) != p.clipFlights[c] {
                     Label("The clip you have was made with different flight settings. Press “Make another clip” to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
-                ClipFirstFrameView(file: model.loopFile(p.picture), sharp: p.sharpClip, isLoop: true)
+                ClipFirstFrameView(file: model.loopFile(p.picture), isLoop: true)
                 }
                 HStack(alignment: .top, spacing: 14) {
                     if part != .sceneClip { clipWell }      // the New Design's Scenes stage shows the loop on its canvas
@@ -456,7 +447,7 @@ Button {
     if p.allowTravel { confirmClip = true }
     else { model.checkClipsThen([ClipRisk.Item(label: "This scene", idea: p.scene, motion: p.motion)], kind: .loop) { confirmClip = true } }
 } label: { Label(p.clip == nil ? "Make the loop clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))" : "Make another clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))", systemImage: "film") }
-                            .buttonStyle(.borderedProminent).disabled(working || p.picture == nil || (p.allowTravel && model.loopDir.flatMap { LoopVideo.landing(p, dir: $0) } == nil))
+                            .buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
                             .help(p.picture == nil ? "Add or draw the picture first." : "Makes the chosen length from the picture. You see the price first.")
 }
 if moveStyle == 1 {
@@ -628,9 +619,9 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
 
     /// The clips as pictures: click one to look at it (and use it to start the video); the tick says whether it is one of the scenes in the video.
     var loopClipConfirmation: String {
-        let quality = p.sharpClip ? "Sharp: made at 2K" : "Standard: made at 768p"
+        let quality = "Made at 768p"
         let credit = model.openRouterCredits.map { " Your credit: " + OpenRouter.formatCredits($0) + "." } ?? ""
-        return ClipOptions(seconds: p.clipLength).durationExplanation + " " + quality + ", at TBC Mischief 2's list price." + credit + " It takes a few minutes; you can keep working." + model.clipAdviceNote
+        return ClipOptions.durationExplanation + " " + quality + ", at TBC Mischief 2's list price." + credit + " It takes a few minutes; you can keep working." + model.clipAdviceNote
     }
 
     var clipStrip: some View {

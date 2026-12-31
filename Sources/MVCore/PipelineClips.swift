@@ -6,9 +6,9 @@ import CoreGraphics
 
 extension Pipeline {
     /// A picture cropped to fill 1366×768 (16:9) as JPEG: the first frame sent to the video model.
-    public static func firstFrameJPEG(file: URL, sharp: Bool = false) -> Data? {
+    public static func firstFrameJPEG(file: URL) -> Data? {
         guard let img = loadImage(file, maxPixel: 2400) else { return nil }
-        let W = sharp ? 2560 : 1366, H = sharp ? 1440 : 768
+        let W = 1366, H = 768
         guard let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         let iw = Double(img.width), ih = Double(img.height), s = max(Double(W) / iw, Double(H) / ih)
         ctx.interpolationQuality = .high
@@ -48,7 +48,7 @@ extension Pipeline {
     }
 
     /// Saves a finished clip into the project: the video, its last frame, the two most prominent features on that frame, and the cost.
-    static func finalizeClip(plan: inout Plan, section index: Int, data: Data, costUSD: Double?, jobID: String, seconds: Int, prompt: String, offset: Double, work: URL, config: Config, usedSeconds: Int? = nil, sharp: Bool = false, flight: String? = nil) async throws -> SectionClip {
+    static func finalizeClip(plan: inout Plan, section index: Int, data: Data, costUSD: Double?, jobID: String, seconds: Int, prompt: String, offset: Double, work: URL, config: Config, flight: String? = nil) async throws -> SectionClip {
         guard index >= -1, index < plan.sections.count else { throw MVError("The original picture section is no longer available; the paid job is kept for recovery.") }
         let section = index < 0 ? plan.intro : plan.sections[index]
         if let existing = (section.clips + section.retainedClips).first(where: { $0.jobID == jobID }) { return existing }
@@ -63,15 +63,14 @@ extension Pipeline {
         let duration = CMTimeGetSeconds(asset.duration)
         guard duration.isFinite, duration > 0 else { throw MVError("The finished clip could not be read; its paid job is kept.") }
         let dur = max(0.5, duration)
-        let usedEnd = min(dur, Double(usedSeconds ?? seconds))
         let gen = AVAssetImageGenerator(asset: asset); gen.appliesPreferredTrackTransform = true; gen.requestedTimeToleranceBefore = .zero; gen.requestedTimeToleranceAfter = .zero
-        guard let lastImg = try? gen.copyCGImage(at: CMTime(seconds: max(0, usedEnd - 0.06), preferredTimescale: 600), actualTime: nil),
+        guard let lastImg = try? gen.copyCGImage(at: CMTime(seconds: max(0, dur - 0.06), preferredTimescale: 600), actualTime: nil),
               let dest = CGImageDestinationCreateWithURL(work.appendingPathComponent(last) as CFURL, "public.jpeg" as CFString, 1, nil) else { throw MVError("Couldn't read the last frame of the clip.") }
         CGImageDestinationAddImage(dest, lastImg, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary); CGImageDestinationFinalize(dest)
         var c = SectionClip()
-        c.jobID = jobID; c.flight = flight; c.trimEnd = usedSeconds == 3 ? usedEnd : nil
+        c.jobID = jobID; c.flight = flight; c.trimEnd = nil
         c.file = file; c.lastFrame = last; c.seconds = dur; c.offset = offset; c.prompt = prompt
-        c.costUSD = costUSD ?? Double(seconds) * (sharp ? 0.10 : OpenRouterVideo.fallbackPricePerSecond)
+        c.costUSD = costUSD ?? Double(seconds) * OpenRouterVideo.fallbackPricePerSecond
         plan.totalVideoCostUSD += c.costUSD
         // a copy in the shared Pictures folder, named after the picture it was made from
         let pic = (index < 0 ? plan.intro : plan.sections[index]).selectedCandidate?.libraryName
@@ -94,18 +93,18 @@ extension Pipeline {
 
     /// Makes ONE clip of `seconds` from `firstFrame` (a file in the project folder). Saves it, its last frame and the cost; the caller adds it to the section.
     public static func makeClip(plan: inout Plan, section index: Int, seconds: Int, prompt: String, firstFrame: String, offset: Double, work: URL, config: Config = .load(),
-                                onJob: ((String) -> Void)? = nil, onPhase: ((String) -> Void)? = nil, options: ClipOptions = ClipOptions(), landing: String? = nil) async throws -> SectionClip {
-        guard let frame = firstFrameJPEG(file: work.appendingPathComponent(firstFrame), sharp: options.sharp) else { throw MVError("Couldn't read the picture to start the clip from.") }
+                                onJob: ((String) -> Void)? = nil, onPhase: ((String) -> Void)? = nil, options: ClipOptions = ClipOptions(), flight: String? = nil, landing: String? = nil) async throws -> SectionClip {
+        guard let frame = firstFrameJPEG(file: work.appendingPathComponent(firstFrame)) else { throw MVError("Couldn't read the picture to start the clip from.") }
         var last: Data? = nil
         if let landing {
             guard let l = firstFrameJPEG(file: work.appendingPathComponent(landing)) else { throw MVError("Couldn't read the landing picture.") }
             last = l
         }
         let result = try await OpenRouterVideo.generate(prompt: prompt, firstFrameJPEG: frame, lastFrameJPEG: last, seconds: seconds, apiKey: config.openRouterKey, resolution: options.resolution, onJob: { id in
-            try recordPending(PendingClipJob(job: id, section: index, seconds: seconds, offset: offset, prompt: prompt, started: Date(), usedSeconds: landing == nil ? options.seconds : nil, sharp: options.sharp, flight: landing), work: work)
+            try recordPending(PendingClipJob(job: id, section: index, seconds: seconds, offset: offset, prompt: prompt, started: Date(), flight: flight), work: work)
             onJob?(id)
         }, onPhase: onPhase)
-        let c = try await finalizeClip(plan: &plan, section: index, data: result.data, costUSD: result.costUSD, jobID: result.jobID, seconds: seconds, prompt: prompt, offset: offset, work: work, config: config, usedSeconds: landing == nil ? options.seconds : nil, sharp: options.sharp, flight: landing)
+        let c = try await finalizeClip(plan: &plan, section: index, data: result.data, costUSD: result.costUSD, jobID: result.jobID, seconds: seconds, prompt: prompt, offset: offset, work: work, config: config, flight: flight)
         return c
     }
 
@@ -120,7 +119,7 @@ extension Pipeline {
             if let fetch { status = await fetch(job.job, config.openRouterKey) } else { status = await OpenRouterVideo.fetchFinished(jobID: job.job, apiKey: config.openRouterKey) }
             switch status {
             case .finished(let data, let cost):
-                guard job.section < plan.sections.count, let c = try? await finalizeClip(plan: &plan, section: job.section, data: data, costUSD: cost, jobID: job.job, seconds: job.seconds, prompt: job.prompt, offset: job.offset, work: work, config: config, usedSeconds: job.usedSeconds, sharp: job.sharp ?? false, flight: job.flight) else { continue }
+                guard job.section < plan.sections.count, let c = try? await finalizeClip(plan: &plan, section: job.section, data: data, costUSD: cost, jobID: job.job, seconds: job.seconds, prompt: job.prompt, offset: job.offset, work: work, config: config, flight: job.flight) else { continue }
                 // The UI acknowledges this job only after its live state has also saved the retained original.
                 notes.append("A video clip for picture \(job.section + 1) that was still being made when the app closed has been saved (\(OpenRouter.formatUSD(c.costUSD))). Choose “Video clip” under that picture to use it.")
             case .failed: left.removeAll { $0.job == job.job }

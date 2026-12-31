@@ -162,9 +162,18 @@ public enum LoopGhost {
         let moments = us.indices.map { Moment(u: us[$0], differ: halve(differences(late[$0], early[$0]))) }
         var union = [Bool](repeating: false, count: G)
         for m in moments { for x in 0..<G where m.differ[x] && m.u > -1.5 && m.u < f + 1.5 { union[x] = true } }
+        let seen = union
         union = closeGaps(union)             // a subject that crosses the picture leaves gaps between the places it was seen: fill them
         // weather and water are not a subject: anything covering a quarter of the picture is left alone
-        if union.filter({ $0 }).count > G / 4 { union = [Bool](repeating: false, count: G) }
+        if union.filter({ $0 }).count > G / 4 { union = seen }
+        if union.filter({ $0 }).count > G / 4 {
+            // too big to keep out of the slow blend: still say so (up to half the picture; beyond that it is weather or light), never a silent "all clear"
+            union = [Bool](repeating: false, count: G)
+            if seen.filter({ $0 }).count <= G / 2, let blend = LoopVideo.loopBlend(url, trim: plain) {
+                let r = risk(exposure(moments, blend: blend, step: step))
+                return Report(subject: nil, risk: r, left: r)
+            }
+        }
         guard let code = encode(union) else { return Report(subject: nil, risk: 0, left: 0) }
         guard let before = LoopVideo.loopBlend(url, trim: plain) else { return Report(subject: code, risk: 0, left: 0) }
         var fixed = plain; fixed.subject = code
@@ -198,7 +207,7 @@ public enum LoopGhost {
         let row = pictures(url, at: times, useVision: useVision)
         for s in subjects(row) { for x in 0..<G where s[x] { union[x] = 1 } }
         let n = union.reduce(0, +)
-        guard n > 0, Int(n) <= G / 4 else { return nil }
+        guard n > 0, Int(n) <= G / 2 else { return nil }
         return widen(union)
     }
 

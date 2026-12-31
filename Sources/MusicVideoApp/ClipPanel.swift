@@ -22,7 +22,6 @@ struct ClipPlayer: View {
 /// The exact center crop and upload size, shared by both clip-order cards. Never calls a cloud service.
 struct ClipFirstFrameView: View {
     let file: URL?
-    let sharp: Bool
     var isLoop: Bool = false
     @State private var image: NSImage?
     var body: some View {
@@ -32,9 +31,9 @@ struct ClipFirstFrameView: View {
                         : "A new single clip starts with this crop. Continuing a chain starts from the preceding clip's last frame.").font(.caption).foregroundStyle(.secondary)
         }
         .help("Inspect the actual cropped picture before placing a paid order.")
-        .task(id: (file?.path ?? "") + String(sharp)) {
+        .task(id: file?.path ?? "") {
             guard let file else { image = nil; return }
-            let data = await Task.detached(priority: .utility) { Pipeline.firstFrameJPEG(file: file, sharp: sharp) }.value
+            let data = await Task.detached(priority: .utility) { Pipeline.firstFrameJPEG(file: file) }.value
             if !Task.isCancelled { image = data.flatMap(NSImage.init(data:)) }
         }
     }
@@ -49,8 +48,6 @@ struct ClipPanel: View {
 
     var sec: PhotoSection { (section < 0 ? model.plan?.intro : (model.plan?.sections.indices.contains(section) == true ? model.plan?.sections[section] : nil)) ?? PhotoSection(id: 0, start: 0, end: 1, lineIDs: [], queries: [], candidates: [], selected: -1, seed: 0) }
     var work: URL? { model.workDir }
-    var startFile: URL? { sec.selectedCandidate?.fullFile.flatMap { name in work?.appendingPathComponent(name) } }
-    var needsLanding: Bool { sec.clipOptions.flyTo != nil && model.landingFile(section: section) == nil && sec.clips.isEmpty }
     var coveredSeconds: Double { sec.clips.reduce(0) { $0 + $1.playSeconds } }
     var job: ClipJob? { model.clipJob?.section == section ? model.clipJob : nil }
 
@@ -67,15 +64,22 @@ struct ClipPanel: View {
             clipOptions
             FlightControls(on: Binding(get: { sec.clipOptions.flyTo != nil }, set: { v in model.editClipOptions(section: section) { $0.flyTo = v ? "" : nil } }),
                            words: Binding(get: { sec.clipOptions.flyTo ?? "" }, set: { v in model.editClipOptions(section: section, coalesce: true) { if $0.flyTo != nil { $0.flyTo = v } } }),
-                           start: startFile, landing: model.landingFile(section: section).flatMap { n in work?.appendingPathComponent(n) }, busy: job != nil || model.busy,
-                           draw: { model.makeLanding(section: section, bird: $0, spot: $1) }, chooseOwn: { model.chooseLanding(section: section) })
+                           busy: job != nil || model.busy)
             if sec.clipOptions.flyTo != nil {
-                Text("The flight is one 5-second clip from this picture to the landing picture. It plays once and holds on the landing.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("A one-way flight: it starts from this picture and stays where it lands. This has not been tested with the video maker yet, so watch the clip.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Use my own landing picture (optional)…") { model.chooseLanding(section: section) }.disabled(job != nil || model.busy)
+                        .help("A picture of the same scene with the bird at its new spot. It is used exactly as it is, as the clip's last frame.")
+                    if let name = model.landingFile(section: section), let w = work {
+                        Thumb(file: w.appendingPathComponent(name)).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 5))
+                        Button("Remove") { model.editClipOptions(section: section) { $0.landing = nil } }.disabled(job != nil || model.busy)
+                    }
+                }
             }
-            if let first = sec.clips.first, first.flight != (sec.clipOptions.flyTo == nil ? nil : model.landingFile(section: section)) {
+            if let first = sec.clips.first, first.flight != sec.clipOptions.flyTo {
                 Label("The clip you have was made with different flight settings. Make a new clip to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
-            ClipFirstFrameView(file: sec.selectedCandidate?.fullFile.flatMap { name in work?.appendingPathComponent(name) }, sharp: sec.clipOptions.sharp)
+            ClipFirstFrameView(file: sec.selectedCandidate?.fullFile.flatMap { name in work?.appendingPathComponent(name) })
             if let work, !Pipeline.pendingClipJobs(work: work).isEmpty {
                 HStack { Label("A paid clip is pending.", systemImage: "clock"); Button("Recover paid clips") { model.recoverClips() }.disabled(model.recoveringClips) }.font(.callout)
                     .help("Checks existing accepted jobs without ordering or paying again.")
@@ -98,30 +102,25 @@ struct ClipPanel: View {
         } message: { Text("The picture stays. Earlier clips keeps the paid originals; Undo restores this assignment.") }
     }
 
-    func price(_ chain: Bool) -> Double { model.clipPriceUSD(model.clipSeconds(section: section, chain: chain), sharp: sec.clipOptions.sharp) }
+    func price(_ chain: Bool) -> Double { model.clipPriceUSD(model.clipSeconds(section: section, chain: chain)) }
     var confirmTitle: String { confirmChain == true ? "Make the whole section as video?" : "Make a video clip?" }
     func confirmMessage(_ chain: Bool) -> String {
         let l = model.clipSeconds(section: section, chain: chain)
         let cr = model.openRouterCredits.map { " Your OpenRouter credit: \(OpenRouter.formatCredits($0))." } ?? ""
         let note = model.clipAdviceNote
         return (chain ? "\(l.count) clip\(l.count == 1 ? "" : "s") (\(l.map { "\($0) s" }.joined(separator: " + "))) at TBC Mischief 2's list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second. Each clip starts on the last frame of the one before, and you watch each one before the next is made.\(cr)"
-                     : sec.clipOptions.durationExplanation + " A \(l.first ?? 0)-second clip starting from this picture, at TBC Mischief 2's list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second.\(cr) The real billed cost is shown after it finishes.") + note
+                     : ClipOptions.durationExplanation + " A \(l.first ?? 0)-second clip starting from this picture, at TBC Mischief 2's list price of \(OpenRouter.formatUSD(model.videoPricePerSecond)) per second.\(cr) The real billed cost is shown after it finishes.") + note
     }
 
     var clipOptions: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker("Clip length", selection: Binding(get: { sec.clipOptions.seconds ?? 0 }, set: { v in model.setClipOptions(section: section, seconds: v == 0 ? nil : v, sharp: sec.clipOptions.sharp, repeatClip: sec.repeatClips) })) {
-                Text("Match section").tag(0); Text("3 seconds").tag(3); Text("5 seconds").tag(5); Text("8 seconds").tag(8); Text("15 seconds").tag(15)
+            Picker("Clip length", selection: Binding(get: { sec.clipOptions.seconds.map { OpenRouterVideo.clipSeconds(forSectionSeconds: Double($0)) } ?? 0 }, set: { v in model.setClipOptions(section: section, seconds: v == 0 ? nil : v, repeatClip: sec.repeatClips) })) {
+                Text("Match section").tag(0); ForEach(OpenRouterVideo.supportedDurations, id: \.self) { Text("\($0) seconds").tag($0) }
             }.pickerStyle(.segmented).disabled(job != nil)
-                .help("A 3-second choice uses part of a 5-second order and costs 5 seconds. Match section orders 5 to 15 seconds.")
-            Picker("Clip quality", selection: Binding(get: { sec.clipOptions.sharp }, set: { sharp in model.setClipOptions(section: section, seconds: sec.clipOptions.seconds, sharp: sharp, repeatClip: sec.repeatClips) })) {
-                Text("Standard 768p").tag(false); Text("Sharp 2K").tag(true)
-            }.pickerStyle(.segmented).frame(maxWidth: 350).disabled(job != nil)
-                .help("Quality affects the next order, not clips already made (TBC Mischief 2 renders at 768p).")
-            Toggle("Repeat the clip until this section ends", isOn: Binding(get: { sec.repeatClips }, set: { on in model.setClipOptions(section: section, seconds: sec.clipOptions.seconds, sharp: sec.clipOptions.sharp, repeatClip: on) }))
+                .help("The video maker makes 5, 10 or 15 second clips, and you pay for the whole clip. Match section picks the nearest to this part of the song.")
+            Toggle("Repeat the clip until this section ends", isOn: Binding(get: { sec.repeatClips }, set: { on in model.setClipOptions(section: section, seconds: sec.clipOptions.seconds, repeatClip: on) }))
                 .disabled(sec.clips.count > 1 || job != nil).help("Blends the end into the beginning. The overlap makes each repeat shorter than the source range.")
             SharpenClipsRow(isOn: Binding(get: { model.plan?.sharpenClips ?? true }, set: { v in model.editSong { $0.sharpenClips = v } }), disabled: job != nil)
-            if sec.clipOptions.seconds == 3 { Text(sec.clipOptions.durationExplanation).font(.callout).foregroundStyle(.secondary) }
         }
     }
     var savedClips: some View {
@@ -145,12 +144,12 @@ struct ClipPanel: View {
             let one = model.clipSeconds(section: section, chain: false)
             HStack(spacing: 10) {
                 Button { model.checkClipsThen(model.clipRiskItems([section]), kind: .video) { confirmChain = false } } label: { Label("Make this a video clip (\(one.first ?? 0) s ≈ \(OpenRouter.formatUSD(price(false))))", systemImage: "sparkles.tv") }
-                    .buttonStyle(.borderedProminent).disabled(one.isEmpty || model.busy || needsLanding)
+                    .buttonStyle(.borderedProminent).disabled(one.isEmpty || model.busy)
                     .help("Makes a video clip that starts from this picture. You see the price first and watch the clip before it is used. If the section is longer than the clip, the last frame holds and Ken Burns carries on.")
                 if sec.duration > Double(OpenRouterVideo.maxSeconds) + 0.5 {
                     let many = model.clipSeconds(section: section, chain: true)
-                    Button { model.checkClipsThen(model.clipRiskItems([section]), kind: .video) { confirmChain = true } } label: { Label("Make the whole section as video (\(many.count) clips ≈ \(OpenRouterVideo.formatPrice(model.clipPriceUSD(many, sharp: sec.clipOptions.sharp))))", systemImage: "film.stack") }
-                        .disabled(model.busy || needsLanding)
+                    Button { model.checkClipsThen(model.clipRiskItems([section]), kind: .video) { confirmChain = true } } label: { Label("Make the whole section as video (\(many.count) clips ≈ \(OpenRouterVideo.formatPrice(model.clipPriceUSD(many))))", systemImage: "film.stack") }
+                        .disabled(model.busy)
                         .help("Covers the whole section with back-to-back clips, each starting on the last frame of the one before. You watch each clip before the next is made.")
                 }
             }
@@ -185,7 +184,7 @@ struct ClipPanel: View {
             HStack(spacing: 10) {
                 let more = model.clipSeconds(section: section, chain: true)
                 if !more.isEmpty && sec.duration > coveredSeconds + 1 {
-                    Button { model.checkClipsThen(model.clipRiskItems([section]), kind: .video) { confirmChain = true } } label: { Label("Continue with more video (\(more.count) clip\(more.count == 1 ? "" : "s") ≈ \(OpenRouterVideo.formatPrice(model.clipPriceUSD(more, sharp: sec.clipOptions.sharp))))", systemImage: "film.stack") }
+                    Button { model.checkClipsThen(model.clipRiskItems([section]), kind: .video) { confirmChain = true } } label: { Label("Continue with more video (\(more.count) clip\(more.count == 1 ? "" : "s") ≈ \(OpenRouterVideo.formatPrice(model.clipPriceUSD(more))))", systemImage: "film.stack") }
                         .disabled(model.busy).help("Adds more clips after these, each starting on the last frame of the one before, until the section is covered.")
                 }
                 Spacer()
@@ -208,7 +207,7 @@ struct ClipPanel: View {
                 Text("Watch it, then choose Use or Looks good to put it in the video. Redo and Discard keep this paid original under Earlier clips.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let warn = c.warning { Label("Realism check: \(warn)", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
                 Text("Cost: \(OpenRouter.formatUSD(c.costUSD))").font(.caption).foregroundStyle(.secondary)
-                let nextPrice = model.clipPriceUSD(Array(j.secondsList.dropFirst(j.index + 1).prefix(1)), sharp: sec.clipOptions.sharp)
+                let nextPrice = model.clipPriceUSD(Array(j.secondsList.dropFirst(j.index + 1).prefix(1)))
                 ViewThatFits(in: .horizontal) { HStack(spacing: 8) { decisionButtons(j, nextPrice) }; VStack(alignment: .leading, spacing: 8) { decisionButtons(j, nextPrice) } }
                 if j.chain && j.index < j.secondsList.count - 1 {
                     Toggle("Make the rest without asking", isOn: Binding(get: { model.clipJob?.autoContinue ?? false }, set: { model.clipJob?.autoContinue = $0 })).toggleStyle(.checkbox)
@@ -226,7 +225,7 @@ struct ClipPanel: View {
     }
 
     @ViewBuilder func decisionButtons(_ j: ClipJob, _ nextPrice: Double) -> some View {
-        let again = OpenRouter.formatUSD(model.clipPriceUSD([j.secondsList[min(j.index, j.secondsList.count - 1)]], sharp: sec.clipOptions.sharp))
+        let again = OpenRouter.formatUSD(model.clipPriceUSD([j.secondsList[min(j.index, j.secondsList.count - 1)]]))
         if j.chain {
             if j.index < j.secondsList.count - 1 {
                 Button { model.decideClip(.next) } label: { Label("Looks good — make the next (≈ \(OpenRouter.formatUSD(nextPrice)))", systemImage: "forward.fill") }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)

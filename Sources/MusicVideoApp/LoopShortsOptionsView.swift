@@ -43,7 +43,7 @@ struct LoopShortsOptionsView: View {
                             .help("Renders the current scene with these words and framing, using the first song. Free, on this Mac.")
                     }
                 }
-                Text("Full-screen cropping removes the sides. Sharp 2K clips give the crop more detail. The song and filenames keep their original names.").font(.callout).foregroundStyle(.secondary)
+                Text("Full-screen cropping removes the sides. The song and filenames keep their original names.").font(.callout).foregroundStyle(.secondary)
             }.padding(.top, 8)
         }
         .disabled(model.loopJob != nil)

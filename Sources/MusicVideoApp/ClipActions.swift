@@ -37,13 +37,12 @@ extension AppModel {
         if !chain { return [options.generatedSeconds(section: dur)] }
         let have = (section < 0 ? p.intro : p.sections[section]).clips.reduce(0) { $0 + $1.playSeconds }
         var out: [Int] = []; var left = Int(ceil(dur - have - 0.001))
-        if options.flyTo != nil && have == 0 && left > 0 { out.append(Flight.legSeconds); left -= Flight.legSeconds }     // the flight comes first
         while left > 0 { let s = min(OpenRouterVideo.maxSeconds, max(OpenRouterVideo.minSeconds, left)); out.append(s); left -= s }
         return out
     }
-    func clipPriceUSD(_ seconds: [Int], sharp: Bool = false) -> Double { Double(seconds.reduce(0, +)) * (sharp ? 0.10 : videoPricePerSecond) }
-    func setClipOptions(section: Int, seconds: Int?, sharp: Bool, repeatClip: Bool) {
-        checkpoint("Change clip options"); edit(section) { section in section.clipOptions.seconds = seconds; section.clipOptions.sharp = sharp; TimelineEditor.editMedia(&section) { $0.repeatClips = repeatClip && $0.clips.count <= 1 } }
+    func clipPriceUSD(_ seconds: [Int]) -> Double { Double(seconds.reduce(0, +)) * videoPricePerSecond }
+    func setClipOptions(section: Int, seconds: Int?, repeatClip: Bool) {
+        checkpoint("Change clip options"); edit(section) { section in section.clipOptions.seconds = seconds; TimelineEditor.editMedia(&section) { $0.repeatClips = repeatClip && $0.clips.count <= 1 } }
     }
     func editClipOptions(section: Int, coalesce: Bool = false, _ f: (inout ClipOptions) -> Void) {
         checkpoint("Change flight", coalesce: coalesce); edit(section) { f(&$0.clipOptions) }
@@ -54,26 +53,16 @@ extension AppModel {
               FileManager.default.fileExists(atPath: w.appendingPathComponent(name).path) else { return nil }
         return name
     }
-    func makeLanding(section: Int, bird: CGPoint, spot: CGPoint?) {
-        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
-        guard let w = workDir, let from = sectionRef(section)?.selectedCandidate?.fullFile else { return }
-        let to = sectionRef(section)?.clipOptions.flyTo ?? "", key = Config.load().openRouterKey
-        runBackground(initialPhase: "Drawing the landing picture…") { [weak self] in
-            let r = try await Flight.drawLanding(start: w.appendingPathComponent(from), to: to, bird: bird, spot: spot, apiKey: key)
-            self?.keepLanding(r.data, cost: r.cost, section: section, from: from, work: w)
-        }
-    }
     func chooseLanding(section: Int) {
         let o = NSOpenPanel(); o.allowedContentTypes = [.image]; o.message = "Choose the landing picture: the same scene with the bird at its new spot"
         guard o.runModal() == .OK, let u = o.url, let w = workDir, let from = sectionRef(section)?.selectedCandidate?.fullFile else { return }
         guard let data = Pipeline.firstFrameJPEG(file: u) else { errorMessage = "That picture couldn't be read."; return }
-        keepLanding(data, cost: 0, section: section, from: from, work: w)
+        keepLanding(data, section: section, from: from, work: w)
     }
-    private func keepLanding(_ data: Data, cost: Double, section: Int, from: String, work w: URL) {
+    private func keepLanding(_ data: Data, section: Int, from: String, work w: URL) {
         guard workDir == w else { return }
         let name = "landing-\(UUID().uuidString.prefix(8)).jpg"
         do { try data.write(to: w.appendingPathComponent(name)) } catch { errorMessage = error.localizedDescription; return }
-        editSong { $0.totalGenerationCostUSD += cost }
         editClipOptions(section: section) { $0.landing = name; $0.landingFrom = from }
     }
     func useSavedClip(section: Int, clip: SectionClip) {
@@ -127,7 +116,6 @@ extension AppModel {
         guard !Pipeline.pendingClipJobs(work: w).contains(where: { $0.section == section }) else { notice = "A paid clip for this picture is pending. Choose Recover paid clips before ordering another."; return }
         guard sec.selectedCandidate?.fullFile != nil else { errorMessage = "Make or add this picture first. The clip starts from it."; return }
         let secs = clipSeconds(section: section, chain: chain)
-        if sec.clipOptions.flyTo != nil && (!chain || sec.clips.isEmpty) && landingFile(section: section) == nil { errorMessage = "Draw the landing picture first."; return }
         guard !secs.isEmpty else { return }
         config = Config.load()
         let spentBefore = plan?.totalVideoCostUSD ?? 0
@@ -151,7 +139,7 @@ extension AppModel {
     private func runClips(section: Int, chain: Bool, work w: URL) async throws {
         guard let job = clipJob, let sec0 = sectionRef(section), let p0 = plan else { return }
         // the credit must cover the whole job, so it can never run dry halfway
-        let price = clipPriceUSD(job.secondsList, sharp: sec0.clipOptions.sharp)
+        let price = clipPriceUSD(job.secondsList)
         if let rem = try? await OpenRouter.fetchCredits(apiKey: config.openRouterKey).remaining {
             openRouterCredits = rem
             if rem < price { throw MVError("This needs about \(OpenRouter.formatUSD(price)) of OpenRouter credit but only \(OpenRouter.formatCredits(rem)) is left. Add credit and try again.") }
@@ -179,13 +167,13 @@ extension AppModel {
             let all = base + made
             let offset = all.reduce(0) { $0 + $1.playSeconds }
             let firstFrame = all.last?.lastFrame ?? sec0.selectedCandidate?.fullFile ?? ""
-            let flight = all.isEmpty && sec0.clipOptions.flyTo != nil ? landingFile(section: section) : nil
-            let prompt = flight != nil ? Flight.clipPrompt(to: sec0.clipOptions.flyTo ?? "", returning: false)
-                : (k < shots.count ? shots[k] : sec0.prompt) + " Bright, well lit, smooth natural motion that obeys real-world physics, no text."
+            let flight = all.isEmpty ? sec0.clipOptions.flyTo : nil          // the first clip flies; later ones carry on from where it landed
+            let prompt = flight.map { Flight.clipPrompt(to: $0, returning: false) }
+                ?? (k < shots.count ? shots[k] : sec0.prompt) + " Bright, well lit, smooth natural motion that obeys real-world physics, no text."
             guard var p = plan else { return }
             let before = p
             var clip = try await Pipeline.makeClip(plan: &p, section: section, seconds: job.secondsList[k], prompt: prompt, firstFrame: firstFrame, offset: offset, work: w, config: config,
-                                                   onPhase: { ph in Task { @MainActor in if self.clipJob?.id == job.id { self.clipJob?.phase = ph } } }, options: chain ? ClipOptions(sharp: sec0.clipOptions.sharp) : sec0.clipOptions, landing: flight)
+                                                   onPhase: { ph in Task { @MainActor in if self.clipJob?.id == job.id { self.clipJob?.phase = ph } } }, options: chain ? ClipOptions() : sec0.clipOptions, flight: flight, landing: flight == nil ? nil : landingFile(section: section))
             if config.videoRealismCheck && !Task.isCancelled {
                 clipJob?.phase = "Checking the clip looks physically believable…"
                 let r = await Pipeline.realismWarning(clipFile: w.appendingPathComponent(clip.file), idea: sec0.prompt, config: config)
@@ -249,7 +237,7 @@ extension AppModel {
         for (i, s) in p.sections.enumerated() where s.selectedCandidate?.fullFile != nil && s.selectedCandidate?.videoFile == nil && s.clips.isEmpty && s.duration > 0 { out.append(i) }
         return out
     }
-    var allClipsPriceUSD: Double { clipTargets.reduce(0) { $0 + clipPriceUSD(clipSeconds(section: $1, chain: false), sharp: sectionRef($1)?.clipOptions.sharp ?? false) } }
+    var allClipsPriceUSD: Double { clipTargets.reduce(0) { $0 + clipPriceUSD(clipSeconds(section: $1, chain: false)) } }
 
     /// One clip per picture that has none, one after the other, each used as soon as it arrives (you can still redo or trim any of them afterwards).
     func startAllClips() {

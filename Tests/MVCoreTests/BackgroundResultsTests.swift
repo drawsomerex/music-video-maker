@@ -123,7 +123,7 @@ final class BackgroundResultsTests: XCTestCase {
         let data = try movie(); var config = Config(); config.projectsFolder = dir.path
         let notes = await Pipeline.recoverPendingClips(plan: &p, work: dir, config: config, fetch: { _, _ in .finished(data, 0.18) })
         XCTAssertEqual(notes.count, 1); XCTAssertEqual(p.sections[0].clips.map(\.id), [old.id])
-        XCTAssertEqual(p.sections[0].retainedClips.count, 1); XCTAssertEqual(p.sections[0].retainedClips[0].trimEnd, 3)
+        XCTAssertEqual(p.sections[0].retainedClips.count, 1); XCTAssertNil(p.sections[0].retainedClips[0].trimEnd, "the whole paid clip is kept")
         XCTAssertEqual(Pipeline.pendingClipJobs(work: dir).count, 1, "core completion cannot clear recovery before live-state acknowledgement")
         try Pipeline.savePlan(p, dir); try Pipeline.acknowledgeClip("accepted", work: dir)
         XCTAssertTrue(Pipeline.pendingClipJobs(work: dir).isEmpty)
@@ -135,7 +135,7 @@ final class BackgroundResultsTests: XCTestCase {
         let data = try movie(); var config = Config(); config.projectsFolder = dir.path; config.videoRealismCheck = false
         _ = await LoopVideo.recoverClip(&p, dir: dir, config: config, fetch: { _, _ in .finished(data, 0.5) })
         let file = try XCTUnwrap(p.clip)
-        XCTAssertEqual(p.clips.count, 1); XCTAssertLessThanOrEqual(p.trims[file]?.end ?? 100, 3)
+        XCTAssertEqual(p.clips.count, 1); XCTAssertLessThanOrEqual(p.trims[file]?.end ?? 0, 5)
         XCTAssertEqual(LoopVideo.pendingLoopJobs(dir).count, 1)
         _ = await LoopVideo.recoverClip(&p, dir: dir, config: config, fetch: { _, _ in .finished(data, 0.5) })
         XCTAssertEqual(p.clips.count, 1); XCTAssertEqual(p.videoUSD, 0.5, "same job never charges the project ledger twice")

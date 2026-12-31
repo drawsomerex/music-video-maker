@@ -96,22 +96,15 @@ extension AppModel {
     }
 
     func loopMakeMorphTransition(from startPic: String, to endPic: String) {
-        guard var p = loopProject, let d = loopDir, loopJob == nil else { return }
+        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
+        config = Config.load()
         let cfg = config
-        loopJob = LoopJob(title: "Creating 5s morph transition ($0.10)…")
-        Task {
-            do {
-                let name = try await LoopVideo.makeMorphTransition(&p, from: startPic, to: endPic, dir: d, config: cfg) { ph in
-                    Task { @MainActor in self.loopJob?.phase = ph }
-                }
-                await MainActor.run {
-                    self.loopProject = p
-                    self.loopJob = nil
-                    self.notice = "Morph transition ready and added to your clips (\(name))."
-                }
-            } catch {
-                await MainActor.run { self.loopJob = nil; self.errorMessage = error.localizedDescription }
-            }
+        // the same path as any paid clip: the result is merged into the project as it is then, so nothing you change meanwhile is lost
+        runLoop("Creating 5s morph transition ($0.10)…", estimate: 240) { [weak self] p, d in
+            var q = p
+            try await LoopVideo.makeMorphTransition(&q, from: startPic, to: endPic, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } }
+            await MainActor.run { self?.notice = "Morph transition ready. It is now one of the clips the long video changes between; you can take it out of that list." }
+            return q
         }
     }
 
@@ -200,7 +193,6 @@ extension AppModel {
                         cur.pictureCount += max(0, done.pictureCount - p0.pictureCount)
                         cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { old, _ in old }
-                        cur.landings.merge(done.landings) { old, _ in old }
                         cur.clipFlights.merge(done.clipFlights) { old, _ in old }
                         loopProject = cur; persistLoop()
                     }
@@ -218,7 +210,6 @@ extension AppModel {
                     if done.sceneClips != p0.sceneClips { cur.sceneClips = done.sceneClips; cur.sceneChange = done.sceneChange }
                     cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { _, new in new }
-                    cur.landings.merge(done.landings) { _, new in new }
                     cur.clipFlights.merge(done.clipFlights) { _, new in new }
                     cur.motion = done.motion != p0.motion ? done.motion : cur.motion
                     if done.style != p0.style && cur.style == p0.style { cur.style = done.style }
@@ -373,22 +364,7 @@ extension AppModel {
 
     // MARK: the clip
     var loopClipPrice: Double {
-        if loopProject?.allowTravel == true { return Double(2 * Flight.legSeconds) * videoPricePerSecond }
-        return LoopVideo.clipPrice(sharp: loopProject?.sharpClip ?? false, perSecond768: videoPricePerSecond, seconds: loopProject?.clipLength)
-    }
-
-    func loopMakeLanding(bird: CGPoint, spot: CGPoint?) {
-        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
-        config = Config.load()
-        let cfg = config
-        runLoop("Drawing the landing picture…", estimate: 40) { p, d in
-            var q = p; try await LoopVideo.makeLanding(&q, dir: d, bird: bird, spot: spot, config: cfg); return q
-        }
-    }
-    func loopChooseLanding() {
-        let o = NSOpenPanel(); o.allowedContentTypes = [.image]; o.message = "Choose the landing picture: the same scene with the bird at its new spot"
-        guard o.runModal() == .OK, let u = o.url else { return }
-        runLoop("Adding the landing picture…", estimate: 2) { p, d in var q = p; try await LoopVideo.makeLanding(&q, dir: d, own: u); return q }
+        return LoopVideo.clipPrice(perSecond768: videoPricePerSecond, seconds: loopProject?.allowTravel == true ? Flight.loopLength(loopProject?.clipLength) : loopProject?.clipLength)
     }
 
     func loopMakeClip() {

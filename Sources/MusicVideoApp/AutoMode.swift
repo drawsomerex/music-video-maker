@@ -269,11 +269,9 @@ extension AppModel {
 
     // MARK: looping video
     /// What one scene costs (its picture and its clip).
-    /// The automatic director's clips are the usual calm ones (it draws no landing pictures).
-    var loopAutoClipPrice: Double { LoopVideo.clipPrice(sharp: false, perSecond768: videoPricePerSecond, seconds: loopProject?.clipLength) }
     func loopWorkPrice(scenes: Int, redraw: Bool, picture: Double) -> Double {
         guard let p = loopProject else { return 0 }
-        return DirectorWork.loopJobs(p, scenes: scenes, redraw: redraw).reduce(0) { $0 + loopAutoClipPrice + ($1.draw ? picture : 0) }
+        return DirectorWork.loopJobs(p, scenes: scenes, redraw: redraw).reduce(0) { $0 + loopClipPrice + ($1.draw ? picture : 0) }
     }
     /// How many scenes Automatic mode makes: the scene changes the long video has room for (up to three).
     var loopAutoScenes: Int {

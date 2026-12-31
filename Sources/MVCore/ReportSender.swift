@@ -1,5 +1,5 @@
 // "Report a problem": the app sends what the person typed (plus the app version and the type of Mac) as one plain-text JSON post to the author's own relay
-// (an n8n workflow, see relay/README.md). The app holds no password or key: the relay's address can only be used to send a report, never to read anything,
+// (a Google Apps Script, see relay/apps-script/README.md). The app holds no password or key: the relay's address can only be used to send a report, never to read anything,
 // and the relay itself checks, limits and emails it to a fixed address.
 import Foundation
 

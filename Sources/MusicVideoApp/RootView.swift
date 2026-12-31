@@ -697,7 +697,7 @@ struct SettingsView: View {
             }
             if model.isNativeBuild {
                 Section("On-device AI") {
-                    Text("Listening to your song and writing picture ideas both happen on this Mac. Nothing about your song is sent anywhere.").font(.callout)
+                    Text("Listening to your song and writing picture ideas both happen on this Mac. If you use the automatic director through OpenRouter, your song's audio (up to 2.5 MB) can be sent to it, and its clip check can send a whole clip (up to 4 MB).").font(.callout)
                     ModelRows()
                     Picker("Size of the language model", selection: $model.nativeTier) {
                         Text("Small — about 1 GB, fastest").tag("small")
