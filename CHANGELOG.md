@@ -5,7 +5,7 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 
 ## [Unreleased]
 ### What you can do now
-- **See each picture style before you choose it.** Every style has a small sample picture.
+- **See each picture style before you choose it.** In the styles window, press "Draw sample pictures". It costs about 86 cents once, and only happens if you choose it.
 - **Make your own style** in your own words and see a sample picture of it (about 2 cents).
 - **Two new styles: "Rich Photo (HDR)" and "Norman Rockwell".** New videos now start with Rich Photo (HDR). Videos you already made keep their look.
 

@@ -106,7 +106,7 @@ public enum HelpGuide {
         """),
         HelpSection(id: "styles", title: "Picture styles", keywords: "style art look oil painting watercolor anime preset custom edit new delete reset my own", body: """
         A picture style is a few words describing the look of all the pictures (for example oil painting, watercolor or anime). It is added to every picture idea so the pictures match.
-        On the first screen press the "Look of the pictures" button; on the Pictures screen press "Art style". The window shows more than 40 ready-made styles, each with a small sample picture so you can see the look. Press one to use it. New videos start with "Rich Photo (HDR)".
+        On the first screen press the "Look of the pictures" button; on the Pictures screen press "Art style". The window shows more than 40 ready-made styles, each on a card. To see what they look like, press "Draw sample pictures": it says the price first (under a dollar, once) and draws nothing unless you agree. Press one to use it. New videos start with "Rich Photo (HDR)".
         To make your own look, press "Make my own style", describe it in your own words, and press "Show me a sample picture" (about 2 cents).
         "AI Auto" lets the app write a style that fits your song.
         To change a style: press it, edit the name or the words under "Edit this style", and press "Save changes".

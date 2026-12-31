@@ -58,7 +58,8 @@ struct StyleSheet: View {
     @State private var confirmDelete = false
     @State private var making = false
     @State private var previewError: String?
-    @State private var revision = 0
+    @State private var confirmSamples = false
+    @ObservedObject private var maker = StylePreviewMaker.shared
 
     var loop: LoopProject? { model.stage == .loop ? model.loopProject : nil }
     var selected: StylePreset? { library.preset(id: model.selectedStylePreset) }
@@ -84,10 +85,11 @@ struct StyleSheet: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 162), spacing: 8)], spacing: 8) {
                     ForEach(library.all) { p in
                         StyleCard(style: p, on: model.selectedStylePreset == p.id,
-                                  mark: !p.builtIn ? "star.fill" : (library.isModified(p) ? "pencil" : nil), revision: revision) { choose(p) }
+                                  mark: !p.builtIn ? "star.fill" : (library.isModified(p) ? "pencil" : nil)) { choose(p) }
                     }
                 }.padding(2)
             }.frame(height: 340)
+            samplesRow
             Button { newStyle() } label: { Label("Make my own style", systemImage: "plus").frame(maxWidth: .infinity) }
                 .controlSize(.large).help("Describe a look in your own words, then see a sample picture of it.")
             Divider()
@@ -96,9 +98,9 @@ struct StyleSheet: View {
             } else if let p = selected {
                 HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
-                    StyleThumb(style: p, revision: revision).frame(width: 260)
-                    Button { makePreview(p) } label: { Label("\(p.builtIn && !library.isModified(p) ? "New sample picture" : "Show me a sample picture") · \(OpenRouter.formatUSD(StylePreviews.estimate))", systemImage: "photo") }
-                        .disabled(making || !model.hasOpenRouterKey || draftPrompt.trimmingCharacters(in: .whitespaces).isEmpty)
+                    StyleThumb(style: p).frame(width: 260)
+                    Button { makePreview(p) } label: { Label("\(StylePreviews.url(id: p.id) != nil ? "Draw it again" : "Show me a sample picture") · \(OpenRouter.formatUSD(StylePreviews.estimate))", systemImage: "photo") }
+                        .disabled(making || maker.running || !model.hasOpenRouterKey || draftPrompt.trimmingCharacters(in: .whitespaces).isEmpty)
                         .help("Saves your words, then draws one sample picture in this style. This costs a little.")
                     if making { HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Drawing it… about a minute.").font(.caption) } }
                     else if let e = previewError { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
@@ -145,6 +147,31 @@ struct StyleSheet: View {
         }
     }
 
+    /// Offers to draw the sample pictures that are missing; nothing is drawn unless you say so.
+    @ViewBuilder var samplesRow: some View {
+        let missing = StylePreviews.missing(library.presets)
+        let cost = OpenRouter.formatUSD(Double(missing.count) * StylePreviews.estimate)
+        if maker.running {
+            HStack(spacing: 10) {
+                ProgressView(value: Double(maker.done), total: Double(max(1, maker.total)))
+                Text(maker.stopping ? "Finishing the ones already started…" : "Sample pictures: \(maker.done) of \(maker.total)").font(.callout).fixedSize()
+                Button("Stop") { maker.stop() }.disabled(maker.stopping)
+            }
+        } else if !missing.isEmpty {
+            HStack(spacing: 10) {
+                Button { confirmSamples = true } label: { Label("Draw sample pictures (\(missing.count)) · about \(cost)", systemImage: "photo.on.rectangle") }
+                    .disabled(!model.hasOpenRouterKey || making)
+                    .help("Draws a small sample of each style so you can see what it looks like. Only if you want to; it costs a little.")
+                if !model.hasOpenRouterKey { Text("Needs your OpenRouter key.").font(.caption).foregroundStyle(.secondary) }
+            }
+            .confirmationDialog("Draw \(missing.count) sample pictures?", isPresented: $confirmSamples, titleVisibility: .visible) {
+                Button("Draw them (about \(cost))") { maker.drawAll(missing, apiKey: model.config.openRouterKey) }
+                Button("Not now", role: .cancel) {}
+            } message: { Text("You pay about \(cost) from your OpenRouter credit, once. It takes a few minutes, and you can keep working.") }
+        }
+        if let e = maker.error { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+    }
+
     func choose(_ p: StylePreset) { previewError = nil; use(p.id) }
     func use(_ id: String) {
         if loop != nil {
@@ -159,7 +186,7 @@ struct StyleSheet: View {
         making = true; previewError = nil
         Task {
             do { try await StylePreviews.make(id: id, style: words, apiKey: key) } catch { previewError = error.localizedDescription }
-            making = false; revision += 1
+            making = false; maker.version += 1
         }
     }
     func reload() { if let p = selected, !isAuto { draftName = p.name; draftPrompt = p.prompt; loadedID = p.id } else { draftName = ""; draftPrompt = "" } }

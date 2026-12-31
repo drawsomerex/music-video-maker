@@ -1,5 +1,5 @@
-// A small sample picture for each style, so you can see a look before choosing it. The ready-made ones come with the app;
-// a preview you make yourself (for your own style, or one you changed) is kept in Application Support and wins.
+// A small sample picture for each style, so you can see a look before choosing it. They are drawn only when you ask
+// (each one costs a little) and kept in Application Support.
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -16,13 +16,15 @@ public enum StylePreviews {
 
     public static func prompt(for style: String) -> String { scene + StylePreset.styleClause(style) }
 
-    /// Your own preview if there is one, otherwise the one that came with the app.
-    public static func url(id: String, bundled: URL? = Bundle.main.resourceURL?.appendingPathComponent("StylePreviews")) -> URL? {
-        for dir in [userFolder, bundled].compactMap({ $0 }) {
-            let u = dir.appendingPathComponent("\(id).jpg")
-            if FileManager.default.fileExists(atPath: u.path) { return u }
-        }
-        return nil
+    /// The sample picture drawn for this style on this Mac, if there is one.
+    public static func url(id: String) -> URL? {
+        let u = userFolder.appendingPathComponent("\(id).jpg")
+        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+    }
+
+    /// The styles with no sample picture yet (or one made from other words).
+    public static func missing(_ styles: [StylePreset]) -> [StylePreset] {
+        styles.filter { !$0.prompt.isEmpty && (url(id: $0.id) == nil || isOutOfDate(id: $0.id, style: $0.prompt)) }
     }
 
     /// True when your preview was made from other words than the style has now.
