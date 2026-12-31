@@ -4,6 +4,9 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+### What you can do now
+- **Have a bird fly from one spot to another** (both kinds of video). Turn on "Fly from one spot to another", click on the bird, click where it should land, and press "Draw the landing picture". Check the picture shows one bird at its new spot, then make the clip. A looping video flies there and back; a music video flies there and stays.
+- You are told when the clip you have was made before you changed this setting, so you know to make a new one.
 
 ## [2.0.24] - 2026-12-30
 - **New: "Allow subject to fly / travel (round-trip)" toggle in Looping Videos:** turn this on in the Loop Clip card when you want a bird, butterfly, or animal to take off, fly cleanly across the scene (e.g. branch → birdbath or flower → flower), and return smoothly to match the closing frame — instead of hitting the old hover-in-place restriction. Keeps the camera locked still with no pan/tilt, skips the travel-risk warning when enabled, and defaults off for calm in-place landscapes (backward-compatible with older `.mvloop` projects).

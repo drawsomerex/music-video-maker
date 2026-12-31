@@ -49,6 +49,8 @@ struct ClipPanel: View {
 
     var sec: PhotoSection { (section < 0 ? model.plan?.intro : (model.plan?.sections.indices.contains(section) == true ? model.plan?.sections[section] : nil)) ?? PhotoSection(id: 0, start: 0, end: 1, lineIDs: [], queries: [], candidates: [], selected: -1, seed: 0) }
     var work: URL? { model.workDir }
+    var startFile: URL? { sec.selectedCandidate?.fullFile.flatMap { name in work?.appendingPathComponent(name) } }
+    var needsLanding: Bool { sec.clipOptions.flyTo != nil && model.landingFile(section: section) == nil && sec.clips.isEmpty }
     var coveredSeconds: Double { sec.clips.reduce(0) { $0 + $1.playSeconds } }
     var job: ClipJob? { model.clipJob?.section == section ? model.clipJob : nil }
 
@@ -63,6 +65,16 @@ struct ClipPanel: View {
                     .help("Ken Burns slowly pans and zooms the picture (the default and it is free). “Video clip” plays the generated video instead. Make a clip first to switch.")
             }
             clipOptions
+            FlightControls(on: Binding(get: { sec.clipOptions.flyTo != nil }, set: { v in model.editClipOptions(section: section) { $0.flyTo = v ? "" : nil } }),
+                           words: Binding(get: { sec.clipOptions.flyTo ?? "" }, set: { v in model.editClipOptions(section: section, coalesce: true) { if $0.flyTo != nil { $0.flyTo = v } } }),
+                           start: startFile, landing: model.landingFile(section: section).flatMap { n in work?.appendingPathComponent(n) }, busy: job != nil || model.busy,
+                           draw: { model.makeLanding(section: section, bird: $0, spot: $1) }, chooseOwn: { model.chooseLanding(section: section) })
+            if sec.clipOptions.flyTo != nil {
+                Text("The flight is one 5-second clip from this picture to the landing picture. It plays once and holds on the landing.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let first = sec.clips.first, first.flight != (sec.clipOptions.flyTo == nil ? nil : model.landingFile(section: section)) {
+                Label("The clip you have was made with different flight settings. Make a new clip to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
             ClipFirstFrameView(file: sec.selectedCandidate?.fullFile.flatMap { name in work?.appendingPathComponent(name) }, sharp: sec.clipOptions.sharp)
             if let work, !Pipeline.pendingClipJobs(work: work).isEmpty {
                 HStack { Label("A paid clip is pending.", systemImage: "clock"); Button("Recover paid clips") { model.recoverClips() }.disabled(model.recoveringClips) }.font(.callout)
@@ -133,12 +145,12 @@ struct ClipPanel: View {
             let one = model.clipSeconds(section: section, chain: false)
             HStack(spacing: 10) {
                 Button { model.checkClipsThen(model.clipRiskItems([section]), kind: .video) { confirmChain = false } } label: { Label("Make this a video clip (\(one.first ?? 0) s ≈ \(OpenRouter.formatUSD(price(false))))", systemImage: "sparkles.tv") }
-                    .buttonStyle(.borderedProminent).disabled(one.isEmpty || model.busy)
+                    .buttonStyle(.borderedProminent).disabled(one.isEmpty || model.busy || needsLanding)
                     .help("Makes a video clip that starts from this picture. You see the price first and watch the clip before it is used. If the section is longer than the clip, the last frame holds and Ken Burns carries on.")
                 if sec.duration > Double(OpenRouterVideo.maxSeconds) + 0.5 {
                     let many = model.clipSeconds(section: section, chain: true)
                     Button { model.checkClipsThen(model.clipRiskItems([section]), kind: .video) { confirmChain = true } } label: { Label("Make the whole section as video (\(many.count) clips ≈ \(OpenRouterVideo.formatPrice(model.clipPriceUSD(many, sharp: sec.clipOptions.sharp))))", systemImage: "film.stack") }
-                        .disabled(model.busy)
+                        .disabled(model.busy || needsLanding)
                         .help("Covers the whole section with back-to-back clips, each starting on the last frame of the one before. You watch each clip before the next is made.")
                 }
             }

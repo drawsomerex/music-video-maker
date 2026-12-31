@@ -439,9 +439,13 @@ struct LoopView: View {
                 Text("Either way the long video is 1080p. Standard is made at 768p and scaled up, so it's a little soft; Sharp is made at 2K and scaled down, so it has full 1080p detail.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 SharpenClipsRow(isOn: bind(\.sharpenClips), disabled: working)
-                Toggle("Allow subject to fly / travel (round-trip)", isOn: bind(\.allowTravel))
-                    .disabled(working)
-                    .help("Lets a bird, butterfly or animal take off, fly across the scene (for example from a branch to a birdbath or flower) and return smoothly to match the last frame. Best with 10–15 s clips. Turn off for calm landscapes where everything stays in place.")
+                FlightControls(on: bind(\.allowTravel), words: bind(\.flyTo), start: model.loopFile(p.picture),
+                               landing: model.loopDir.flatMap { d in LoopVideo.landing(p, dir: d).map { d.appendingPathComponent($0) } }, busy: working,
+                               draw: { model.loopMakeLanding(bird: $0, spot: $1) }, chooseOwn: { model.loopChooseLanding() })
+                if p.allowTravel { Text("A flight clip is two 5-second clips, there and back, so it repeats without a jump. It ignores Clip length.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let c = p.clip, let d = model.loopDir, (p.allowTravel ? LoopVideo.landing(p, dir: d) : nil) != p.clipFlights[c] {
+                    Label("The clip you have was made with different flight settings. Press “Make another clip” to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
                 ClipFirstFrameView(file: model.loopFile(p.picture), sharp: p.sharpClip, isLoop: true)
                 }
                 HStack(alignment: .top, spacing: 14) {
@@ -452,7 +456,7 @@ Button {
     if p.allowTravel { confirmClip = true }
     else { model.checkClipsThen([ClipRisk.Item(label: "This scene", idea: p.scene, motion: p.motion)], kind: .loop) { confirmClip = true } }
 } label: { Label(p.clip == nil ? "Make the loop clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))" : "Make another clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))", systemImage: "film") }
-                            .buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
+                            .buttonStyle(.borderedProminent).disabled(working || p.picture == nil || (p.allowTravel && model.loopDir.flatMap { LoopVideo.landing(p, dir: $0) } == nil))
                             .help(p.picture == nil ? "Add or draw the picture first." : "Makes the chosen length from the picture. You see the price first.")
 }
 if moveStyle == 1 {

@@ -200,6 +200,8 @@ extension AppModel {
                         cur.pictureCount += max(0, done.pictureCount - p0.pictureCount)
                         cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { old, _ in old }
+                        cur.landings.merge(done.landings) { old, _ in old }
+                        cur.clipFlights.merge(done.clipFlights) { old, _ in old }
                         loopProject = cur; persistLoop()
                     }
                     return
@@ -216,6 +218,8 @@ extension AppModel {
                     if done.sceneClips != p0.sceneClips { cur.sceneClips = done.sceneClips; cur.sceneChange = done.sceneChange }
                     cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { _, new in new }
+                    cur.landings.merge(done.landings) { _, new in new }
+                    cur.clipFlights.merge(done.clipFlights) { _, new in new }
                     cur.motion = done.motion != p0.motion ? done.motion : cur.motion
                     if done.style != p0.style && cur.style == p0.style { cur.style = done.style }
                     if cur.nextFocus == p0.nextFocus { cur.nextFocus = done.nextFocus }
@@ -368,7 +372,24 @@ extension AppModel {
     }
 
     // MARK: the clip
-    var loopClipPrice: Double { LoopVideo.clipPrice(sharp: loopProject?.sharpClip ?? false, perSecond768: videoPricePerSecond, seconds: loopProject?.clipLength) }
+    var loopClipPrice: Double {
+        if loopProject?.allowTravel == true { return Double(2 * Flight.legSeconds) * videoPricePerSecond }
+        return LoopVideo.clipPrice(sharp: loopProject?.sharpClip ?? false, perSecond768: videoPricePerSecond, seconds: loopProject?.clipLength)
+    }
+
+    func loopMakeLanding(bird: CGPoint, spot: CGPoint?) {
+        guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
+        config = Config.load()
+        let cfg = config
+        runLoop("Drawing the landing picture…", estimate: 40) { p, d in
+            var q = p; try await LoopVideo.makeLanding(&q, dir: d, bird: bird, spot: spot, config: cfg); return q
+        }
+    }
+    func loopChooseLanding() {
+        let o = NSOpenPanel(); o.allowedContentTypes = [.image]; o.message = "Choose the landing picture: the same scene with the bird at its new spot"
+        guard o.runModal() == .OK, let u = o.url else { return }
+        runLoop("Adding the landing picture…", estimate: 2) { p, d in var q = p; try await LoopVideo.makeLanding(&q, dir: d, own: u); return q }
+    }
 
     func loopMakeClip() {
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }

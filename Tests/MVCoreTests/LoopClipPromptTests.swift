@@ -80,23 +80,20 @@ final class LoopClipPromptTests: XCTestCase {
         }
     }
 
-    func testAllowTravelDropsHoverInPlaceBanAndKeepsCameraLocked() throws {
-        let p = LoopVideo.clipPrompt(scene: "a bird on a branch beside a birdbath", motion: "the bird flies from the branch to the birdbath and back", seconds: 15, allowTravel: true)
-        XCTAssertFalse(p.contains("hovers, perches, shifts its weight or flaps where it is"))
-        XCTAssertFalse(p.contains("never crosses the picture"))
-        XCTAssertTrue(p.contains("return smoothly to its exact starting position and pose"))
-        XCTAssertTrue(p.contains("never freeze or hover awkwardly in mid-air"))
-        XCTAssertTrue(p.contains("Never pan, never tilt, never zoom, never rotate."))
-
-        let m = LoopVideo.motionInstructions(allowTravel: true)
-        XCTAssertFalse(m.contains("never walking, riding or travelling across the picture"))
-        XCTAssertTrue(m.contains("round-trip path"))
-
-        // Backward-compatible Codable decode defaults allowTravel to false
-        let old = try JSONDecoder().decode(LoopProject.self, from: Data(#"{"id":"old","title":"Old"}"#.utf8))
-        XCTAssertFalse(old.allowTravel)
-        var proj = LoopProject(); proj.allowTravel = true
-        let back = try JSONDecoder().decode(LoopProject.self, from: JSONEncoder().encode(proj))
-        XCTAssertTrue(back.allowTravel)
+    func testTheFlightInstructionsNeverAskTheBirdToStayPut() throws {
+        for returning in [false, true] {
+            let p = Flight.clipPrompt(to: "to the right-hand branch", returning: returning).lowercased()
+            for bad in ["in place", "cinemagraph", "repeat", "slow motion", "quarter of", "never crosses", "hover", "nothing starts", "perfectly still", "looks like the first"] {
+                XCTAssertFalse(p.contains(bad), bad)
+            }
+            XCTAssertTrue(p.contains("takes off within the first second"))
+            XCTAssertTrue(p.contains("static locked camera"))
+        }
+        XCTAssertTrue(Flight.clipPrompt(to: "the right-hand branch", returning: false).contains("flies or travels to the right-hand branch."))
+        XCTAssertTrue(Flight.clipPrompt(to: "from the left branch to the right branch", returning: false).contains("flies or travels from the left branch to the right branch."))
+        let old = try JSONDecoder().decode(LoopProject.self, from: Data(#"{"id":"old","title":"Old","allowTravel":true}"#.utf8))
+        XCTAssertEqual(old.flyTo, ""); XCTAssertTrue(old.landings.isEmpty)
+        var p = LoopProject(); p.flyTo = "to the rock"; p.landings = ["a.jpg": "b.jpg"]
+        XCTAssertEqual(try JSONDecoder().decode(LoopProject.self, from: JSONEncoder().encode(p)).landings, ["a.jpg": "b.jpg"])
     }
 }
