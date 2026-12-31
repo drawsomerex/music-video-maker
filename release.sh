@@ -65,6 +65,10 @@ ditto -c -k --keepParent "$APP" "$ZIP"
 ( cd dist && shasum -a 256 "MusicVideoMaker-$NEW-native.zip" > "MusicVideoMaker-$NEW-native.zip.sha256" )
 ls -lh dist | awk 'NR>1{print "  " $5 "  " $9}'
 [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" = "$NEW" ] || die "Built app doesn't carry version $NEW"
+if [ -z "$(/usr/libexec/PlistBuddy -c 'Print :MVReportURL' "$APP/Contents/Info.plist" 2>/dev/null)" ]; then
+  if [ "$DRY" = 1 ]; then echo "  Warning: no report address, so a real release would be refused (put REPORT_URL=... in scripts/release.local)."
+  else echo "$CUR" > VERSION; die "Not released: \"Report a problem\" has no address. Put REPORT_URL=... in scripts/release.local (see relay/apps-script/README.md)."; fi
+fi
 
 if [ "$DRY" = 1 ]; then echo "$CUR" > VERSION; say "Dry run done (VERSION restored to $CUR). Zip is in dist/"; exit 0; fi
 

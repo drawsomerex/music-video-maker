@@ -5,54 +5,52 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 
 ## [Unreleased]
 ### What you can do now
-- **Have a bird fly from one spot to another** (both kinds of video). Turn on "Fly from one spot to another", click on the bird, click where it should land, and press "Draw the landing picture". Check the picture shows one bird at its new spot, then make the clip. A looping video flies there and back; a music video flies there and stays.
-- "Keep existing images" now really keeps them when you use the automatic director, and the price shown matches what is made.
-- You are told when the clip you have was made before you changed this setting, so you know to make a new one.
+- **Make a bird fly from one branch to another.** Turn on "Fly from one spot to another", type where it should fly (for example "to the bare branch on the right") and make a new clip. In a looping video it flies there and back (10 seconds or more). In a music video it flies one way; that has not been tried with the video maker yet. A clip made earlier does not change, and the app tells you so.
+- **Keep your pictures when the automatic director runs.** "Keep existing images" now keeps them, and the price shown matches what will be made.
+- **Choose honest clip lengths.** 5, 10 or 15 seconds, which is what the video maker really makes. The "8 seconds", "3 seconds" and "Sharp 2K" choices are gone because they did nothing different.
+- **Keep every song you paid for.** A Lyria song is saved in your project even if you close its window, and its cost is added to the project.
+- **Use a picture-to-picture transition.** It now joins the clips your looping video changes between, and can be collected later if the app is closed.
+- **Repeat a clip without a fade** when its end already matches its start. A large moving animal now gets a warning instead of being ignored.
+- **Know when the disk is full.** Saving a video now stops and says so instead of hanging.
+- **Know what is sent.** The automatic director can send your song's audio (up to 2.5 MB), and the clip check can send the whole clip (up to 4 MB), to OpenRouter.
 
 ## [2.0.24] - 2026-12-30
-- **New: "Allow subject to fly / travel (round-trip)" toggle in Looping Videos:** turn this on in the Loop Clip card when you want a bird, butterfly, or animal to take off, fly cleanly across the scene (e.g. branch → birdbath or flower → flower), and return smoothly to match the closing frame — instead of hitting the old hover-in-place restriction. Keeps the camera locked still with no pan/tilt, skips the travel-risk warning when enabled, and defaults off for calm in-place landscapes (backward-compatible with older `.mvloop` projects).
+### What you can do now
+- Ask for a bird or butterfly to fly across a looping video. (It often stayed put; this is fixed in the next version.)
 
 ## [2.0.23] - 2026-12-30
-- **Still-frame cinemagraph prompt for Looping Video clips:** removed the old `"cinema camera"` framing that could induce pan/tilt motion, front-loaded the locked-off stationary frame instruction, and explicitly forbade pan, tilt, zoom, and rotation so only gentle in-place elements animate.
-- **Updated all remaining "HeyGen" labels to TBC Mischief 2** across Looping Videos, Music Videos, progress banners, confirmation dialogs, tooltips, and the Help guide.
-- **Looping Video "First & last frame" label:** updated the preview disclosure in the Loop Clip card (both Original Design and New Design) to **"First & last frame sent to TBC Mischief 2"** explaining that both opening and closing frames are anchored to the picture for a seamless loop.
+### What you can do now
+- Get looping clips where the camera stays still and only things in the picture move.
+- See the correct name of the video maker (TBC Mischief 2) everywhere, and see the picture used to start and end each loop.
 
 ## [2.0.22] - 2026-12-30
-- **Optional pre-run direction sheet for "Direct for me":** clicking **Direct it for me** / **Make it all automatically** / **Direct the rest** in either Music Videos or Looping Videos (both designs) now opens a lightweight optional sheet where you can press Enter immediately to run as before, or first:
-  - Add a **direction / nudge** that guides the director with highest priority.
-  - Set, replace, search online for, or clear the **subject / reference image** and choose what to keep (**The place**, **The building**, or **The subject**).
-  - Click **Remove background (MAI)** to cleanly isolate the subject on a pure solid white background using **`microsoft/mai-image-2.7-flash`** (~$0.013) before generating scenes (with Undo support).
-  - Choose whether to **keep existing images** (default) or **redraw existing images** with your new direction, and optionally **pause to approve the plan** before drawing.
+### What you can do now
+- Before "Direct it for me" runs, optionally add your own wishes, choose a subject picture, remove its background, keep or redraw your pictures, and approve the plan first.
 
 ## [2.0.21] - 2026-12-30
-- **Faster Looping Video exports (3–8× faster on long videos):**
-  - **Seamless 5-minute ambient super-loop:** exports longer than 6 minutes now pre-render one seamless crossfaded ambient audio super-loop once instead of running sample-by-sample Swift DSP for up to 12 hours (~99% less DSP work).
-  - **Dedicated video & audio queues with 1-second audio buffers:** replaced the single serial `while` + `1 ms` sleep polling loop with parallel `requestMediaDataWhenReady` queues, pre-encoded transition pieces, and 48,000-frame audio buffers (10× fewer allocations).
-- **4K UHD Looping Video + Hardware HEVC (`hvc1`):** choose **1080p HD / 4K UHD** and optional **Smaller file (HEVC)** (~40–50% smaller files at crisp quality, resolution-scaled bitrates, accurate disk-space estimates) on the Looping Video export screen in both designs. Fixed `ClipUpscale` capping 4K targets below 3840 wide and added `ClipUpscaler.releaseShared()` memory cleanup after export.
+### What you can do now
+- Make long looping videos much faster.
+- Save looping videos in 4K, and choose a smaller file.
 
 ## [2.0.20] - 2026-12-30
-- **Upgraded all OpenRouter models (blind-test winners — 33% to 88% cheaper):**
-  - **Images:** switched from `openai/gpt-image-2.5-sunburst` (`1536×864`, ~4.2¢) to **`bytedance-seed/seedream-5-5`** (**`2048×1152` 2K**, 2.0¢ base / 2.8¢ with reference — **33–39% cheaper**, +78% pixels, faster).
-  - **Video clips & loops:** switched from `heygen/heygen-video-1` (`$0.035/s`, `first_frame` only) to **`tbc/mischief-2`** (**`$0.020/s`**, **43% cheaper**, 5/10/15s at 768p) with **native `first_frame == last_frame` seamless looping** for looping video scenes (42% cleaner loop seams).
-  - **AI Director & Vision checks:** fixed the broken **Director Mode** (previous `google/gemini-2.5-flash` was removed from OpenRouter / HTTP 404) and switched Director + all picture/motion/prompt/realism checks to **`meta/muse-ember-1.1`** (`$0.07/$0.35` per 1M tokens — ~25–30% cheaper than `gemini-2.5-flash-lite`, ~88% cheaper than old Director).
-- **New: Google Lyria 4 music generation & remixing ($0.10 flat per song):** click **Lyria 4 ($0.10)…** inside Preview, Export, or Looping Video Export to generate a full 48 kHz stereo MP3 instrumental — or remix your current song into a matching alternate arrangement — right inside the app (both designs).
-- **New: Dedicated surgical image editing (`microsoft/mai-image-2.7-flash`, ~$0.013):** "Fix it" repairs in both Music Videos and Looping Videos now use Microsoft MAI Image 2.7 Flash instead of redrawing the whole scene with Seedream.
-- **New: Native video-clip QA & audio-aware AI Director (`meta/muse-ember-1.1`):** video realism checks now upload the actual MP4 clip (when ≤ 4 MB, with 5-frame fallback) to catch flicker, warping, and loop-seam drift; Director Mode can now listen directly to the song's MP3 audio (tempo, energy swells, and breaks) when planning scenes.
-- **New: One-click background removal (`recraft/remove-background`, $0.01):** select any added picture sticker in Thumbnail Studio and click **Remove background ($0.01)** for a clean transparent PNG cutout.
-- **New: Scene-to-scene morph transitions (`tbc/mischief-2`, $0.10):** when a Looping Video has 2 or more pictures, click **Create morph transition ($0.10)…** to generate a smooth 5-second `first_frame → last_frame` morph clip between adjacent scenes.
+### What you can do now
+- Make pictures and clips at lower cost.
+- Make new music with Lyria 4 ($0.10 a song).
+- Fix part of a picture without redrawing all of it.
+- Cut the background out of a sticker picture ($0.01).
+- Make a transition that turns one scene picture into the next ($0.10).
 
 ## [2.0.19] - 2026-12-30
-- **Export without music or swap in different audio (with live previews):** plan a Music Video or Looping Video from a song so the scenes and pacing match it, then uncheck **Include input song audio** to export a clean, silent (or ambient-only) video — or click **Use different audio…** to drop in a different MP3, WAV, or M4A track right inside the app. Both options work live in **Previews**, **Full Export**, and **Shorts** across both Original Design and New Design while keeping your original song and scene timings untouched.
-- **Opening title card defaults to off (make your own):** new Music Videos now start straight into Scene 1 with no auto-drawn title card text baked onto frame 1, and don't count the skipped title card slot as a missing picture. Turn **Opening title card** back on anytime in **Export**, **Preview**, or **More** (older saved projects keep their opening title card unchanged).
-- **Live Preview export bar & Export-screen Preview button:** toggle **Opening title card**, **Captions**, **Song audio**, or swap **Different audio…** directly inside the Preview sheet (both designs) and watch/listen to the exact export immediately, plus a new **Preview** button on Stage 4 Export in the New Design.
+### What you can do now
+- Make a video without the song's sound, or with different audio.
+- Start a music video straight at the first scene (the opening title card is now off unless you turn it on).
+- Preview exactly what you will export, from the preview and export screens.
 
 ## [2.0.18] - 2026-12-28
-- **Ambient Soundscape Studio** (quick-open right from the home/start screen in both designs, plus inside Music Videos and Looping Videos — free and 100% offline): mix **57 sound layers** from **64 bundled CC0 & Public Domain nature recordings** (waterfalls, babbling creeks, woodland streams, ocean surf, steady/roof/indoor rain, distant thunder, forest & winter wind, crackling fireplace & bonfire, crickets, spring peepers, pond frogs, songbirds, owls, loons, seagulls, wolves, whales, sleeper train, wooden sailboat, coffee shop murmur, abbey bells) and **21 infinite procedural engines** (White, Pink, Brown, Green 500 Hz, Blue, Violet, Grey noise, box fan, AC hum, airplane cabin, starship deck, synthesized waterfall/creek/rain/wind/crickets, warm ambient drone pad, Tibetan singing bowls, pentatonic wind chimes, and binaural beats).
-- **Standalone MP3, M4A & WAV export (built-in, offline):** save any soundscape directly as a **256 kbps stereo MP3** (powered by an embedded offline MP3 encoder — zero extra installs needed on your Mac), **M4A (AAC)**, or **lossless WAV**, from **30 seconds up to 3 hours** (30s, 1 min, 5 min, 10 min, 30 min, 60 min, or custom minutes), with **Natural fade-out** or **Seamless loop** and a live progress bar — or click **"Use in Looping Video"** to send the exact same soundscape straight into a looping video with scenes.
-- **Smart Anti-Loop audio engine:** continuous recordings never loop end-to-end — they slice randomly across multiple recordings with equal-power crossfades, gentle stereo/pitch variation, and organic breathing, while wildlife, thunder, and bells scatter in 3D stereo so even 12-hour videos never sound like a loop. Includes **36 one-click mood presets**, custom saved presets, **Surprise Mix**, per-layer **Mute / Solo / Pan / Brightness / Activity**, live preview, and song-volume blending.
-- **No captions (instrumental / ambient Music Videos):** check "No captions (instrumental / ambient)" on the Song screen to make a Music Video with zero lyrics, zero caption text, and no dark bottom bar, or hide/show captions at any time on an existing song video.
-- **No music (0 songs) supported in both workflows:** Looping Videos (10 min to 12 hours, previews, and Shorts) and Music Videos (1 to 10 minutes) can now be created and rendered without adding any song file — powered by your Ambient Soundscape (or silent visuals). You can also layer any Ambient Soundscape gently underneath your own ambient music.
-- Help guide updated with full instructions for the Ambient Soundscape Studio, offline MP3/M4A/WAV export, no-captions mode, and no-music videos.
+### What you can do now
+- Mix your own nature and background sounds, free and without the internet.
+- Save a soundscape as MP3, M4A or WAV, or use it in a looping video.
+- Make videos with no captions, or with no song at all.
 
 ## [2.0.17] - 2026-12-12
 - Report a problem is back: it now sends the report to the author's own Google Sheet (one row per report, with the app version and Mac type) and emails an alert. No account or password is needed, and your songs, lyrics, files and keys are never sent.
