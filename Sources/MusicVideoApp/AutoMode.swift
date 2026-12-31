@@ -257,7 +257,7 @@ extension AppModel {
             self.busyHandler("The director is reading the song description and the lyrics…", 0.2)
             let (t, cost) = try await Director.musicVideo(p0, work: w, config: cfg)
             guard var p = self.plan else { return }
-            if !ownStyle, !t.style.isEmpty { p.style = t.style }
+            if !ownStyle || p.style.isEmpty, !t.style.isEmpty { p.style = t.style }
             self.applyIdeas(t, to: &p)
             if p.cast.isEmpty { p.cast = t.cast }
             p.treatment = t.summary + (p.cast.isEmpty ? "" : "\nCast: \(p.cast)")

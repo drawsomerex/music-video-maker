@@ -4,6 +4,10 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+### What you can do now
+- **See each picture style before you choose it.** Every style has a small sample picture.
+- **Make your own style** in your own words and see a sample picture of it (about 2 cents).
+- **Two new styles: "Rich Photo (HDR)" and "Norman Rockwell".** New videos now start with Rich Photo (HDR). Videos you already made keep their look.
 
 ## [2.0.28] - 2026-12-31
 ### What you can do now

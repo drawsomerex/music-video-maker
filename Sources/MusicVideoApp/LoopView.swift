@@ -37,6 +37,7 @@ struct LoopView: View {
     @State private var pictureTargeted = false
     @State private var clipTargeted = false
     @State private var showTrim = false
+    @State private var showStyles = false
     @State private var moveStyle = 0                // the scene's clip: 0 a moving loop (TBC Mischief 2), 1 slow pan and zoom (Ken Burns), 2 a still picture
     @State private var showSubject = false
     @State private var confirmAddScene = false
@@ -107,6 +108,7 @@ struct LoopView: View {
         .alert("Notice", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) { Button("OK", role: .cancel) {} } message: { Text(model.notice ?? "") }
         .sheet(isPresented: $model.showOpenRouterKeySheet) { OpenRouterKeySheet().environmentObject(model) }
         .sheet(isPresented: $showSubject) { FindPictureSheet(set: { model.loopSetReference($0) }) }
+        .sheet(isPresented: $showStyles) { StyleSheet(inProject: true).environmentObject(model) }
         .sheet(isPresented: $showLyria) {
             let ref = p.tracks.first.flatMap { t in model.loopDir?.appendingPathComponent(t.file) }
             LyriaSheet(referenceAudioURL: ref, folder: model.loopDir, onSave: { url, name in
@@ -326,7 +328,7 @@ struct LoopView: View {
                 HStack(spacing: 8) {
                     Text("Look").font(.callout.weight(.semibold))
                     TextField("optional, e.g. soft watercolor", text: bind(\.style)).textFieldStyle(.roundedBorder)
-                    Menu("Styles") { ForEach(StylePreset.all) { s in Button(s.name) { model.editLoop { $0.style = s.prompt } } } }.fixedSize()
+                    Button("See styles…") { showStyles = true }.fixedSize()
                 }
                 referenceRows
                 Toggle("Cloudless sky (loops most cleanly)", isOn: bind(\.clearSky)).font(.callout)
@@ -720,12 +722,10 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                 Text("Used for every picture drawn from now on. Pictures you already have stay as they are.").font(Classical.body(12)).foregroundStyle(Classical.neutral700)
             }
             Hairline(); ClassicalHeading(text: "Art style", size: 20)
-            FlowLayout(spacing: 6) {
-                ForEach(Array(StylePreset.all.prefix(8))) { st in
-                    Button { model.editLoop { $0.style = st.prompt } } label: { Text(st.name).font(Classical.body(12)).foregroundStyle(p.style == st.prompt ? Classical.accent700 : Classical.neutral800).padding(.horizontal, 10).padding(.vertical, 5).background(p.style == st.prompt ? Classical.accent100 : .clear).overlay(RoundedRectangle(cornerRadius: 4).stroke(p.style == st.prompt ? Classical.accent : Classical.neutral300, lineWidth: 1)) }.buttonStyle(.plain)
-                }
-                Menu { ForEach(StylePreset.all) { st in Button(st.name) { model.editLoop { $0.style = st.prompt } } } } label: { Text("All \(StylePreset.all.count) styles…").font(Classical.body(12)).foregroundStyle(Classical.accent700) }.menuStyle(.borderlessButton).fixedSize()
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
+                ForEach(Array(StylePreset.all.prefix(8))) { st in StyleCard(style: st, on: p.style == st.prompt) { model.selectedStylePreset = st.id; model.editLoop { $0.style = st.prompt } } }
             }
+            CLink(title: "All \(StylePreset.all.count) styles, or make my own…") { showStyles = true }
             CField(label: "In your own words", prompt: "optional, e.g. soft watercolor", text: bind(\.style), axis: .vertical, lines: 1...3)
             Hairline(); ClassicalHeading(text: "Setting", size: 20)
             CField(label: "About the music", prompt: "e.g. Gentle acoustic guitar for rainy afternoons of reading", text: bind(\.about), axis: .vertical, lines: 1...3)

@@ -212,7 +212,7 @@ struct SetupView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Look of the pictures").font(.subheadline.weight(.medium))
                         Button { showStyles = true } label: {
-                            HStack { Image(systemName: "paintpalette"); Text(model.selectedStyleName).lineLimit(1); Spacer(); Text("Change…").foregroundStyle(.secondary) }
+                            HStack { if let s = StyleLibrary.shared.preset(id: model.selectedStylePreset) { StyleThumb(style: s).frame(width: 72) }; Text(model.selectedStyleName).lineLimit(1); Spacer(); Text("Change…").foregroundStyle(.secondary) }
                                 .padding(.vertical, 2)
                         }
                         .buttonStyle(.bordered).controlSize(.large)
