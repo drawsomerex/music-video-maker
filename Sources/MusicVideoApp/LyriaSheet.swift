@@ -9,6 +9,8 @@ struct LyriaSheet: View {
 
     /// Optional reference audio file already loaded in the project (allows 1-click melody-preserving remixing).
     var referenceAudioURL: URL? = nil
+    /// The project the songs are saved in (so a paid song is never lost when this window closes).
+    var folder: URL? = nil
     /// Callback when the user chooses to save/apply the generated MP3 (receives temp file URL + suggested title).
     var onSave: ((URL, String) -> Void)? = nil
     var actionLabel: String = "Use This Music"
@@ -84,6 +86,12 @@ struct LyriaSheet: View {
                     .font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
 
+            if let folder, !Lyria.songs(in: folder).isEmpty, !busy {
+                Menu("Songs already made for this project (free to use again)") {
+                    ForEach(Lyria.songs(in: folder), id: \.self) { f in Button(f.lastPathComponent) { resultURL = f; resultPlan = "" } }
+                }
+            }
+
             if let url = resultURL {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -142,14 +150,19 @@ struct LyriaSheet: View {
         let p = prompt
         let ref = useReference ? referenceAudioURL : nil
         let key = model.config.effectiveOpenRouterKey
+        let folder = folder, model = model
+        // closing this window does not stop this: the song is saved in the project and its cost counted either way
         Task {
             do {
-                let res = try await Lyria.generate(prompt: p, referenceAudioURL: ref, apiKey: key) { ph in
+                let res = try await Lyria.generate(prompt: p, referenceAudioURL: ref, apiKey: key, saveIn: folder) { ph in
                     Task { @MainActor in phase = ph }
                 }
-                let out = FileManager.default.temporaryDirectory.appendingPathComponent("lyria4-\(Int(Date().timeIntervalSince1970)).mp3")
-                try res.mp3Data.write(to: out, options: .atomic)
+                let out = try res.file ?? {
+                    let t = FileManager.default.temporaryDirectory.appendingPathComponent("lyria4-\(Int(Date().timeIntervalSince1970)).mp3")
+                    try res.mp3Data.write(to: t, options: .atomic); return t
+                }()
                 await MainActor.run {
+                    if let folder { model.recordMusicCost(res.costUSD, folder: folder) }
                     resultURL = out
                     resultPlan = res.planText
                     resultCost = res.costUSD
@@ -174,5 +187,15 @@ struct LyriaSheet: View {
             try? FileManager.default.copyItem(at: src, to: dst)
             NSWorkspace.shared.activateFileViewerSelecting([dst])
         }
+    }
+}
+
+extension AppModel {
+    /// A Lyria song's charge goes on the project it was made for, open or not.
+    func recordMusicCost(_ usd: Double, folder: URL) {
+        if loopDir == folder { editLoop { $0.imagesUSD += usd } }
+        else if workDir == folder, plan != nil { editSong { $0.totalGenerationCostUSD += usd } }
+        else if var p = try? LoopVideo.load(folder) { p.imagesUSD += usd; try? LoopVideo.saveChecked(p, folder) }
+        else if var p = try? Pipeline.loadPlan(folder) { p.totalGenerationCostUSD += usd; try? Pipeline.savePlan(p, folder) }
     }
 }

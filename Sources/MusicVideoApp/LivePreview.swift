@@ -288,7 +288,7 @@ struct PreviewExportBar: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
             .sheet(isPresented: $showLyria) {
                 let ref = model.workDir.flatMap { p.hasAudioFile ? Pipeline.audioURL(p, work: $0) : nil }
-                LyriaSheet(referenceAudioURL: ref, onSave: { url, name in
+                LyriaSheet(referenceAudioURL: ref, folder: model.workDir, onSave: { url, name in
                     model.applyReplacementAudio(from: url, displayName: "\(name).mp3")
                 }, actionLabel: "Use as Export Audio")
                 .environmentObject(model)

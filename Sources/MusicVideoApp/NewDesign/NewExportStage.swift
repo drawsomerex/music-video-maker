@@ -38,7 +38,7 @@ struct NewExportStage: View {
             }
             .sheet(isPresented: $showLyria) {
                 let ref = plan.flatMap { p in model.workDir.flatMap { p.hasAudioFile ? Pipeline.audioURL(p, work: $0) : nil } }
-                LyriaSheet(referenceAudioURL: ref, onSave: { url, name in
+                LyriaSheet(referenceAudioURL: ref, folder: model.workDir, onSave: { url, name in
                     model.applyReplacementAudio(from: url, displayName: "\(name).mp3")
                 }, actionLabel: "Use as Export Audio")
                 .environmentObject(model)

@@ -10,6 +10,7 @@ public enum Lyria {
         public var mp3Data: Data
         public var planText: String
         public var costUSD: Double
+        public var file: URL?       // where the song was saved the moment it arrived
     }
 
     public struct Preset: Identifiable, Sendable {
@@ -37,6 +38,7 @@ public enum Lyria {
         prompt: String,
         referenceAudioURL: URL? = nil,
         apiKey: String,
+        saveIn folder: URL? = nil,
         onPhase: ((String) -> Void)? = nil
     ) async throws -> Result {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -47,9 +49,7 @@ public enum Lyria {
         var userContent: Any = trimmed
         if let refURL = referenceAudioURL, FileManager.default.fileExists(atPath: refURL.path) {
             onPhase?("Preparing reference audio clip…")
-            let refData = try await makeSeedClipData(from: refURL)
-            let ext = refURL.pathExtension.lowercased()
-            let fmt = (ext == "wav") ? "wav" : (ext == "m4a" ? "m4a" : "mp3")
+            let (refData, fmt) = try await makeSeedClipData(from: refURL)
             userContent = [
                 ["type": "text", "text": trimmed],
                 ["type": "input_audio", "input_audio": ["data": refData.base64EncodedString(), "format": fmt]]
@@ -73,6 +73,8 @@ public enum Lyria {
         req.setValue("Music Video Maker", forHTTPHeaderField: "X-Title")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
+        // the order is written down before it is sent, so a charge can always be traced
+        if let folder { try log("asked for a song (\(formatted(pricePerSongUSD))): \(trimmed)", in: folder) }
         onPhase?("Generating music with Lyria 4 (~20 s)…")
         let (bytes, resp) = try await URLSession.shared.bytes(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -130,13 +132,34 @@ public enum Lyria {
         guard !combined.isEmpty else {
             throw MVError("Lyria 4 returned an empty audio track.")
         }
-        return Result(mp3Data: combined, planText: textParts.trimmingCharacters(in: .whitespacesAndNewlines), costUSD: cost)
+        var file: URL? = nil
+        if let folder {
+            let music = songsFolder(folder)
+            try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
+            let f = music.appendingPathComponent("lyria4-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(4)).mp3")
+            try combined.write(to: f, options: .atomic); file = f
+            try? log("saved \(f.lastPathComponent), billed \(formatted(cost))", in: folder)
+        }
+        return Result(mp3Data: combined, planText: textParts.trimmingCharacters(in: .whitespacesAndNewlines), costUSD: cost, file: file)
+    }
+
+    public static func songsFolder(_ project: URL) -> URL { project.appendingPathComponent("music", isDirectory: true) }
+    /// Songs already made (and paid for) for this project, newest first.
+    public static func songs(in project: URL) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: songsFolder(project), includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "mp3" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+    private static func formatted(_ usd: Double) -> String { String(format: "$%.2f", usd) }
+    private static func log(_ line: String, in folder: URL) throws {
+        let f = folder.appendingPathComponent("lyria_orders.log"), data = Data("\(Date()) \(line.replacingOccurrences(of: "\n", with: " "))\n".utf8)
+        if let h = try? FileHandle(forWritingTo: f) { defer { try? h.close() }; try h.seekToEnd(); try h.write(contentsOf: data) } else { try data.write(to: f) }
     }
 
     /// Reads up to ~1.5 MB of the reference audio (so requests stay fast and well within payload limits).
-    private static func makeSeedClipData(from url: URL) async throws -> Data {
+    static func makeSeedClipData(from url: URL) async throws -> (Data, String) {
         let data = try Data(contentsOf: url)
-        if data.count <= 1_800_000 { return data }
+        let ext = url.pathExtension.lowercased(), own = ["wav", "m4a"].contains(ext) ? ext : "mp3"     // the label follows what is actually sent
+        if data.count <= 1_800_000 { return (data, own) }
         // Trim first 25 s into a lightweight M4A if the input file is large
         let asset = AVURLAsset(url: url)
         let dur = CMTimeGetSeconds((try? await asset.load(.duration)) ?? .zero)
@@ -150,9 +173,9 @@ public enum Lyria {
             exp.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), duration: CMTime(seconds: len, preferredTimescale: 600))
             await exp.export()
             if exp.status == .completed, let trimmed = try? Data(contentsOf: tmp), !trimmed.isEmpty {
-                return trimmed
+                return (trimmed, "m4a")
             }
         }
-        return data.prefix(1_800_000)
+        return (data.prefix(1_800_000), own)
     }
 }

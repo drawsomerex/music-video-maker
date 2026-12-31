@@ -129,7 +129,7 @@ public enum OpenRouter {
             "input_references": [["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + referenceJPEG.base64EncodedString()]]]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        let (data, resp) = try await OpenRouterRetry.data(for: req)
+        let (data, resp) = try await OpenRouterRetry.data(for: req, retrying: [429])       // 429 = not accepted; anything else may already be billed
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             if status == 402 { throw MVError(creditMessage) }
@@ -154,7 +154,7 @@ public enum OpenRouter {
             "input_references": [["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + imageJPEG.base64EncodedString()]]]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        let (data, resp) = try await OpenRouterRetry.data(for: req)
+        let (data, resp) = try await OpenRouterRetry.data(for: req, retrying: [429])       // 429 = not accepted; anything else may already be billed
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             if status == 402 { throw MVError(creditMessage) }
@@ -223,7 +223,7 @@ public enum OpenRouter {
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
-        let (data, resp) = try await OpenRouterRetry.data(for: req)
+        let (data, resp) = try await OpenRouterRetry.data(for: req, retrying: [429])       // 429 = not accepted; anything else may already be billed
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
 
         if !(200..<300).contains(status) {
