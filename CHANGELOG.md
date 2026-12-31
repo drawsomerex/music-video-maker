@@ -4,6 +4,8 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+
+## [2.0.25] - 2026-12-30
 ### What you can do now
 - **Make a bird fly from one branch to another.** Turn on "Fly from one spot to another", type where it should fly (for example "to the bare branch on the right") and make a new clip. In a looping video it flies there and back (10 seconds or more). In a music video it flies one way; that has not been tried with the video maker yet. A clip made earlier does not change, and the app tells you so.
 - **Keep your pictures when the automatic director runs.** "Keep existing images" now keeps them, and the price shown matches what will be made.
