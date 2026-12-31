@@ -6,6 +6,7 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 ## [Unreleased]
 ### What you can do now
 - **Have a bird fly from one spot to another** (both kinds of video). Turn on "Fly from one spot to another", click on the bird, click where it should land, and press "Draw the landing picture". Check the picture shows one bird at its new spot, then make the clip. A looping video flies there and back; a music video flies there and stays.
+- "Keep existing images" now really keeps them when you use the automatic director, and the price shown matches what is made.
 - You are told when the clip you have was made before you changed this setting, so you know to make a new one.
 
 ## [2.0.24] - 2026-12-30

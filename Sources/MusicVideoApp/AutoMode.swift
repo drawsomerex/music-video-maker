@@ -20,6 +20,7 @@ struct DirectorChoices {
     var cast = ""
     var scenes = 1
     var sceneTexts: [String] = []                 // a looping video's scenes, as you approve or rewrite them
+    var redrawExisting = true                     // false: keep the pictures and clips you have and make only what's missing
 }
 
 /// The director at work: its steps, where it is, and whether you paused it.
@@ -88,43 +89,46 @@ extension AppModel {
             self.editSong { $0.totalGenerationCostUSD += cost }
             var c = DirectorChoices(style: t.style.isEmpty ? p0.style : t.style, brightness: p0.brightness, suggested: t.mood, weather: t.weather, time: t.timeOfDay, shot: t.shot,
                                     quality: p0.pictureQuality, reference: t.reference ?? "", keep: t.keep, cast: t.cast, scenes: 1)
+            c.redrawExisting = redrawExisting
             if p0.source != nil { c.reference = "" }
             if review {
                 self.directorRun = nil
                 self.directorReview = DirectorReview(logline: t.logline, summary: t.summary, song: t, choices: c, hasOwnSource: p0.source != nil)
             } else {
-                try await self.songCarryOut(t, c, work: w, config: cfg, redrawExisting: redrawExisting)
+                try await self.songCarryOut(t, c, work: w, config: cfg)
             }
         }
     }
 
     /// Applies the director's plan with these choices, then draws every picture and opens the preview. Ideas you wrote yourself are kept.
-    func carryOutSong(_ t: Treatment, _ c: DirectorChoices, redrawExisting: Bool = true) {
+    func carryOutSong(_ t: Treatment, _ c: DirectorChoices) {
         guard let w = workDir else { return }
         let cfg = config
         directorRun = DirectorRun(loop: false, steps: Self.songSteps, current: 1)
         runBackground(initialPhase: "Carrying out the director's plan…") { [weak self] in
-            try await self?.songCarryOut(t, c, work: w, config: cfg, redrawExisting: redrawExisting)
+            try await self?.songCarryOut(t, c, work: w, config: cfg)
         }
     }
     /// The director's ideas go into the parts you didn't write yourself (with whether each one shows the reference's place, building or subject).
-    func applyIdeas(_ t: Treatment, to p: inout Plan) {
+    func applyIdeas(_ t: Treatment, to p: inout Plan, only: [Int]? = nil) {
         func put(_ s: inout PhotoSection, _ i: Int) {
-            guard !s.promptManual, let idea = t.pictures[i] else { return }
+            guard only?.contains(i) ?? true, !s.promptManual, let idea = t.pictures[i] else { return }
             s.prompt = idea; s.focal = []; s.logicNote = nil
             if let r = t.usesReference[i] { s.usesSource = r; s.usesSourceFor = idea } else { s.usesSource = nil; s.usesSourceFor = nil }
         }
         put(&p.intro, -1)
         for i in p.sections.indices { put(&p.sections[i], i) }
     }
-    private func songCarryOut(_ t: Treatment, _ c: DirectorChoices, work w: URL, config cfg: Config, redrawExisting: Bool = true) async throws {
+    private func songCarryOut(_ t: Treatment, _ c: DirectorChoices, work w: URL, config cfg: Config) async throws {
         guard var p = plan else { return }
         let bh = busyHandler
         checkpoint("The director's plan")
         if !c.style.isEmpty { p.style = c.style }
         p.brightness = c.brightness; p.weather = c.weather; p.timeOfDay = c.time; p.shot = c.shot; p.pictureQuality = c.quality
-        p.cast = c.cast.trimmingCharacters(in: .whitespacesAndNewlines); p.castSheet = nil
-        applyIdeas(t, to: &p)
+        p.cast = c.cast.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targets = DirectorWork.songTargets(p, redraw: c.redrawExisting)
+        if !targets.isEmpty { p.castSheet = nil }
+        applyIdeas(t, to: &p, only: targets)          // a picture you keep also keeps its idea
         p.treatment = t.summary + (p.cast.isEmpty ? "" : "\nCast: \(p.cast)")
         plan = p; persist()
         let words = c.reference.trimmingCharacters(in: .whitespaces)
@@ -143,25 +147,13 @@ extension AppModel {
         }
         try await directorStep(2, p.cast.isEmpty ? "Nothing recurs" : "Drawing the people and things that stay the same")
         guard var p = plan else { return }
-        if !p.cast.isEmpty {
+        if !p.cast.isEmpty && !targets.isEmpty {
             bh("Drawing the cast sheet (the people and things every picture keeps the same)…", 0.15)
             _ = try? await Pipeline.makeCastSheet(plan: &p, work: w, config: cfg)
             try Task.checkCancellation()
             plan = p; persist()
         }
         try await directorStep(3, "")
-        let allIndices: [Int] = Array(((plan?.showTitleCard ?? false) ? -1 : 0)..<(plan?.sections.count ?? 0))
-        let targets: [Int]
-        if redrawExisting {
-            targets = allIndices
-        } else if let cur = plan {
-            targets = allIndices.filter { i in
-                let sec = i < 0 ? cur.intro : cur.sections[i]
-                return sec.selectedCandidate?.fullFile == nil
-            }
-        } else {
-            targets = allIndices
-        }
         if !targets.isEmpty { try await drawLoop(targets, work: w) }
         try await directorStep(4, "Opening the preview")
         directorRun = nil
@@ -277,13 +269,18 @@ extension AppModel {
 
     // MARK: looping video
     /// What one scene costs (its picture and its clip).
-    var loopScenePrice: Double { perImageCostUSD + loopClipPrice }
+    /// The automatic director's clips are the usual calm ones (it draws no landing pictures).
+    var loopAutoClipPrice: Double { LoopVideo.clipPrice(sharp: false, perSecond768: videoPricePerSecond, seconds: loopProject?.clipLength) }
+    func loopWorkPrice(scenes: Int, redraw: Bool, picture: Double) -> Double {
+        guard let p = loopProject else { return 0 }
+        return DirectorWork.loopJobs(p, scenes: scenes, redraw: redraw).reduce(0) { $0 + loopAutoClipPrice + ($1.draw ? picture : 0) }
+    }
     /// How many scenes Automatic mode makes: the scene changes the long video has room for (up to three).
     var loopAutoScenes: Int {
         guard let p = loopProject else { return 1 }
         return max(1, min(3, loopPlan.map { LoopVideo.scenesWanted(p, plan: $0) } ?? 2))
     }
-    var loopAutoPrice: Double { Double(loopAutoScenes) * loopScenePrice }
+    var loopAutoPrice: Double { loopWorkPrice(scenes: loopAutoScenes, redraw: false, picture: perImageCostUSD) }
 
     /// Opens the optional pre-run direction sheet for a looping video (nudge, reference/subject image, MAI background removal, update existing scenes).
     func loopAutoAsk() {
@@ -296,15 +293,16 @@ extension AppModel {
         guard let p = loopProject else { return }
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
         if pauseForReview {
-            loopDirectorPlan(direction: direction)
+            loopDirectorPlan(direction: direction, redrawExisting: redrawExisting)
         } else {
-            let c = DirectorChoices(brightness: p.brightness, quality: p.pictureQuality, scenes: loopAutoScenes)
+            var c = DirectorChoices(brightness: p.brightness, quality: p.pictureQuality, scenes: loopAutoScenes)
+            c.redrawExisting = redrawExisting
             loopAuto(c, treatment: nil, direction: direction)
         }
     }
     static let loopSteps = ["Listen to the songs", "Plan the scenes", "Picture to base it on", "Make the scenes", "Preview"]
     /// The director plans the looping video, then you approve its choices.
-    func loopDirectorPlan(direction: String = "") {
+    func loopDirectorPlan(direction: String = "", redrawExisting: Bool = true) {
         guard let p0 = loopProject, let d = loopDir else { return }
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
         config = Config.load()
@@ -319,11 +317,13 @@ extension AppModel {
             await MainActor.run { self?.loopJob?.phase = "The director is planning the scenes…" }
             let (t, cost) = try await Director.looping(q, scenes: scenes, direction: direction, config: cfg)
             q.imagesUSD += cost
-            let c = DirectorChoices(style: t.style.isEmpty ? q.style : t.style, brightness: p0.brightness, suggested: t.mood, weather: t.weather, time: t.timeOfDay, shot: t.shot,
+            var c = DirectorChoices(style: t.style.isEmpty ? q.style : t.style, brightness: p0.brightness, suggested: t.mood, weather: t.weather, time: t.timeOfDay, shot: t.shot,
                                     quality: p0.pictureQuality, reference: q.source == nil ? (t.reference ?? "") : "", keep: t.keep, cast: t.cast, scenes: max(1, min(t.scenes.count, scenes)), sceneTexts: t.scenes)
+            c.redrawExisting = redrawExisting
+            let choices = c
             await MainActor.run {
                 self?.directorRun = nil
-                self?.directorReview = DirectorReview(logline: t.logline, summary: t.logline, loop: t, choices: c, hasOwnSource: q.source != nil)
+                self?.directorReview = DirectorReview(logline: t.logline, summary: t.logline, loop: t, choices: choices, hasOwnSource: q.source != nil)
             }
             return q
         }
@@ -349,7 +349,10 @@ extension AppModel {
                 let (made, cost) = try await Director.looping(q, scenes: scenes, direction: direction, config: cfg)
                 t = made; q.imagesUSD += cost
             }
-            let scenesToMake = DirectorScenes.approved(c.sceneTexts.isEmpty ? t.scenes : c.sceneTexts, scenes: scenes)
+            let approved = DirectorScenes.approved(c.sceneTexts.isEmpty ? t.scenes : c.sceneTexts, scenes: scenes)
+            let jobs = DirectorWork.loopJobs(q, scenes: approved.count, redraw: c.redrawExisting)
+            let scenesToMake = Array(approved.suffix(jobs.count))
+            let kept = c.redrawExisting || q.clips.isEmpty ? [] : LoopVideo.sceneClips(q)
             await MainActor.run { self?.directorRun?.scenes = scenesToMake }
             let style = treatment == nil ? t.style : c.style
             if !style.isEmpty { q.style = style }
@@ -362,8 +365,10 @@ extension AppModel {
                 if let r = await Director.findReference(words, keep: treatment == nil ? t.keep : c.keep, into: d, config: cfg) { q.source = r.file; q.nextFocus = r.keep; q.imagesUSD += r.cost }
             }
             // the cast: the recurring animals, objects and landmarks, drawn once on a sheet every picture matches
-            q.cast = (treatment == nil ? t.cast : c.cast).trimmingCharacters(in: .whitespacesAndNewlines); q.castSheet = nil
-            if !q.cast.isEmpty {
+            q.cast = (treatment == nil ? t.cast : c.cast).trimmingCharacters(in: .whitespacesAndNewlines)
+            let draws = DirectorWork.loopJobs(q, scenes: scenes, redraw: c.redrawExisting).contains { $0.draw }
+            if draws { q.castSheet = nil }
+            if !q.cast.isEmpty && draws {
                 await phase("Automatic: drawing the cast sheet…")
                 _ = try? await LoopVideo.makeCastSheet(&q, dir: d, config: cfg)
             }
@@ -373,10 +378,10 @@ extension AppModel {
                 try await self?.directorStep(3, "Scene \(k + 1) of \(scenesToMake.count): the picture")
                 // what you changed while paused: the scene's words and the picture options
                 let now = await MainActor.run { (self?.directorRun?.scenes, self?.loopProject) }
-                if let edited = now.0, edited.indices.contains(k) { q.scene = edited[k] } else { q.scene = scenesToMake[k] }
+                if jobs[k].draw { if let edited = now.0, edited.indices.contains(k) { q.scene = edited[k] } else { q.scene = scenesToMake[k] } }
                 if let cur = now.1 { q.style = cur.style; q.brightness = cur.brightness; q.pictureQuality = cur.pictureQuality; q.weather = cur.weather; q.timeOfDay = cur.timeOfDay; q.shot = cur.shot }
-                await phase("Automatic: drawing the picture for \(n)…")
-                if k == 0 { try await LoopVideo.makePicture(&q, dir: d, config: cfg) } else { q.sceneDrawn = nil; try await LoopVideo.makeNextPicture(&q, dir: d, config: cfg) }
+                if jobs[k].draw { await phase("Automatic: drawing the picture for \(n)…") }
+                if !jobs[k].draw { } else if k == 0 && kept.isEmpty { try await LoopVideo.makePicture(&q, dir: d, config: cfg) } else { q.sceneDrawn = nil; try await LoopVideo.makeNextPicture(&q, dir: d, config: cfg) }
                 await phase("Automatic: looking at what should move in \(n)…")
                 await LoopVideo.refreshMotion(&q, dir: d, config: cfg)
                 try await self?.directorCheckpoint("Scene \(k + 1) of \(scenesToMake.count): the loop clip (TBC Mischief 2, a few minutes)")
@@ -388,8 +393,8 @@ extension AppModel {
             }
             try await self?.directorStep(4, "Making the loop preview")
             if let first = made.first {
-                q.clip = first; q.sceneClips = made
-                if made.count > 1 && q.sceneChange == .never { q.sceneChange = q.tracks.count > 1 ? .songs : .time }
+                q.clip = first; q.sceneClips = kept + made
+                if q.sceneClips.count > 1 && q.sceneChange == .never { q.sceneChange = q.tracks.count > 1 ? .songs : .time }
                 LoopVideo.save(q, d)
                 await phase("Automatic: making the loop preview…")
                 try await LoopVideo.makePreview(clip: d.appendingPathComponent(first), output: d.appendingPathComponent("preview-" + (first as NSString).deletingPathExtension + ".mp4"), trim: q.trims[first] ?? ClipTrim())
@@ -414,8 +419,12 @@ struct DirectorSheet: View {
     private var c: Binding<DirectorChoices> { $review.choices }
     private var isLoop: Bool { review.loop != nil }
     private var price: Double {
-        isLoop ? Double(review.choices.scenes) * model.loopScenePrice + (review.choices.cast.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : review.choices.quality.estimate)
-               : Double((model.plan?.sections.count ?? 0) + 1 + (review.choices.cast.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : 1)) * (review.choices.quality.estimate)
+        let draws = isLoop ? model.loopProject.map { DirectorWork.loopJobs($0, scenes: review.choices.scenes, redraw: review.choices.redrawExisting).contains { $0.draw } } ?? false
+                           : model.plan.map { !DirectorWork.songTargets($0, redraw: review.choices.redrawExisting).isEmpty } ?? false
+        let cast = !draws || review.choices.cast.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : review.choices.quality.estimate
+        if isLoop { return model.loopWorkPrice(scenes: review.choices.scenes, redraw: review.choices.redrawExisting, picture: review.choices.quality.estimate) + cast }
+        let count = model.plan.map { DirectorWork.songTargets($0, redraw: review.choices.redrawExisting).count } ?? 0
+        return Double(count) * review.choices.quality.estimate + cast
     }
     /// Takes a proposed scene out of the plan; the scenes that stay (at least one) are exactly what gets made.
     private func removeScene(_ k: Int) {
@@ -566,12 +575,9 @@ struct DirectForMeSheet: View {
         )
     }
     private var estimatedPrice: Double {
-        if prompt.isLoop { return model.loopAutoPrice }
+        if prompt.isLoop { return model.loopWorkPrice(scenes: model.loopAutoScenes, redraw: prompt.redrawExisting, picture: model.perImageCostUSD) }
         guard let p = model.plan else { return model.autoSongPrice }
-        let total = p.sections.count + (p.showTitleCard ? 1 : 0)
-        let missing = max(0, total - existingDrawnCount)
-        let drawCount = prompt.redrawExisting ? total : missing
-        return Double(drawCount + 1) * model.perImageCostUSD
+        return Double(DirectorWork.songTargets(p, redraw: prompt.redrawExisting).count + 1) * model.perImageCostUSD
     }
 
     var body: some View {
@@ -652,7 +658,7 @@ struct DirectForMeSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Existing images (\(existingDrawnCount) already made)").font(.callout.weight(.semibold))
                             Toggle(prompt.isLoop ? "Replace existing scenes with the new direction" : "Redraw existing images with my direction", isOn: $prompt.redrawExisting)
-                                .help(prompt.redrawExisting ? "Redraws existing images using your new direction/subject (earlier versions are kept)." : "Keeps existing images and only draws the missing ones.")
+                                .help(prompt.redrawExisting ? "Redraws existing images using your new direction/subject (earlier versions are kept)." : "Keeps the pictures and clips you have and makes only the missing ones.")
                         }
                     }
 
