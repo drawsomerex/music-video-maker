@@ -5,8 +5,10 @@ public struct ClipOptions: Codable, Equatable, Sendable {
     /// nil matches the picture's section (music) or uses 15 seconds (loop projects).
     public var seconds: Int?
     public var sharp = false
-    /// "Fly from one spot to another": where to (nil = off); for a music video, your own landing picture and the picture it belongs to.
+    /// "Something moves from one spot to another": where to (nil = off); for a music video, your own landing picture and the picture it belongs to.
     public var flyTo: String? = nil, landing: String? = nil, landingFrom: String? = nil
+    public var mover: String? = nil             // what moves (nil or empty = a bird)
+    public var effects: [ClipEffect]? = nil     // falling snow, glitter, rays of sun
     public init(seconds: Int? = nil, sharp: Bool = false) { self.seconds = seconds; self.sharp = sharp }
     /// TBC Mischief 2 makes clips at 768p only. (`sharp` is kept so older projects still open; it changes nothing.)
     public var resolution: String { OpenRouterVideo.resolution }

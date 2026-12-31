@@ -173,8 +173,12 @@ public struct LoopProject: Codable, Equatable {
     public var kenBurnsPaths: [String: LoopVideo.KenBurnsPath] = [:]     // each picture's own slow pan and zoom (its points), kept per picture so every scene has its own
     public var cameraShots: [String: CameraShot] = [:]     // each picture's camera move made with the camera director (kenBurnsPaths is still written beside it, for older copies of the app)
     public var stillClouds = false               // the clip's instructions freeze the clouds and the sky (no billowing, no drifting)
-    public var allowTravel = false               // "Fly from one spot to another" (see Flight.swift)
-    public var flyTo = ""                        // where the bird or animal should fly to
+    public var allowTravel = false               // "Something moves from one spot to another" (see Flight.swift)
+    public var flyTo = ""                        // where it should go
+    public var mover = ""                        // what moves (empty = a bird)
+    public var effects: [ClipEffect] = []        // falling snow, glitter, rays of sun
+    public var clipMovers: [String: String] = [:]          // clip → what moved in it
+    public var clipEffects: [String: [ClipEffect]] = [:]   // clip → the effects it was made with
     public var clipFlights: [String: String] = [:]   // flight clip → the "where should it fly" words it was made with
     public var flightStays = false              // "Fly over once and stay there" (see LoopStays.swift); false = there and back
     public var flights: [String] = []           // every one-way flight bought (originals; not scenes)
@@ -202,7 +206,7 @@ public struct LoopProject: Codable, Equatable {
     public init() {}
     public var shownTitle: String { screenTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? title : screenTitle }
 
-    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, includeMusic, exportAudioFile, exportAudioName, exportHeight, exportHEVC, stillClouds, allowTravel, flyTo, clipFlights, cameraShots, flightStays, flights, flightDraft, openings }
+    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, includeMusic, exportAudioFile, exportAudioName, exportHeight, exportHEVC, stillClouds, allowTravel, flyTo, clipFlights, cameraShots, flightStays, flights, flightDraft, openings, mover, effects, clipMovers, clipEffects }
     public init(from d: Decoder) throws {                          // every field has a default, so older loop projects always open
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -233,6 +237,10 @@ public struct LoopProject: Codable, Equatable {
         stillClouds = try c.decodeIfPresent(Bool.self, forKey: .stillClouds) ?? false
         allowTravel = try c.decodeIfPresent(Bool.self, forKey: .allowTravel) ?? false
         flyTo = try c.decodeIfPresent(String.self, forKey: .flyTo) ?? ""
+        mover = try c.decodeIfPresent(String.self, forKey: .mover) ?? ""
+        effects = (try? c.decodeIfPresent([ClipEffect].self, forKey: .effects)) ?? []
+        clipMovers = try c.decodeIfPresent([String: String].self, forKey: .clipMovers) ?? [:]
+        clipEffects = (try? c.decodeIfPresent([String: [ClipEffect]].self, forKey: .clipEffects)) ?? [:]
         clipFlights = try c.decodeIfPresent([String: String].self, forKey: .clipFlights) ?? [:]
         flightStays = try c.decodeIfPresent(Bool.self, forKey: .flightStays) ?? false
         flights = try c.decodeIfPresent([String].self, forKey: .flights) ?? []
@@ -675,7 +683,13 @@ public enum LoopVideo {
     /// The clip brief for a locked-off still-frame cinemagraph (TBC Mischief 2 with `first_frame == last_frame`).
     /// Keeps every framing/element/colour anchor exact, front-loads the stationary tripod frame (no "cinema camera" wording that biases video models toward pan/tilt),
     /// and forbids pan, tilt, zoom, drift, and cuts while describing only gentle in-place motion.
-    public static func clipPrompt(scene: String, motion: String = "", style: String = "", seconds: Int = 15, stillClouds: Bool = false) -> String {
+    public static func clipPrompt(scene: String, motion: String = "", style: String = "", seconds: Int = 15, stillClouds: Bool = false, effects: [ClipEffect] = []) -> String {
+        // ticked effects lift only the rules that would forbid them; their own sentence is added by ClipEffect.add, after the prompt check
+        let fx = ClipEffect.names(effects), glows = effects.contains(.sunRays), glints = effects.contains(.glitter)
+        let light = glows || glints
+            ? "Light: the overall brightness, colours and direction of the light stay as in the first frame for the whole clip: no brightness pumping, no flashes, no change of time of day. The only changes allowed are " +
+                [glows ? "the rays of sun slowly and gently brightening and dimming a little" : nil, glints ? "small soft glints from the glitter sparkles" : nil].compactMap { $0 }.joined(separator: " and ") + " (and real firelight or candlelight may flicker)."
+            : "Light: the light stays exactly as in the first frame for the whole clip, with the same brightness, colours and direction: no fading, no flashes, no change of time of day (only real firelight or candlelight may flicker)."
         let m = motion.trimmingCharacters(in: CharacterSet(charactersIn: " \n.")), sc = scene.trimmingCharacters(in: .whitespacesAndNewlines)
         let st = StylePreset.withoutLighting(style).trimmingCharacters(in: CharacterSet(charactersIn: " \n."))
         let photographic = ["photo", "realistic", "cinematic", "35mm", "film still", "documentary", "live-action", "live action"].contains { st.lowercased().contains($0) }
@@ -687,16 +701,16 @@ public enum LoopVideo {
                 " The first frame is the finished picture: keep its composition, framing and every object exactly where they are.",
             "Look: " + (st.isEmpty ? "exactly the look of the first frame." : st + ".") + " The look, the colours and the texture stay exactly as in the first frame" +
                 (photographic ? "; natural film grain, no smoothing, no beauty filter." : "; the marks of the medium (brushstrokes, paper, grain) stay fixed in place and never shimmer, swim or smooth into a glossy digital or 3D look."),
-            "Colour and content: same colour grading, saturation and contrast as the first frame; do not shift hue or desaturate, and do not change the grade. Every landscape element in the first frame, such as valleys, hills, trees and buildings, stays visible, in place and in its own colour for the whole clip; nothing fades, vanishes or turns into something else.",
-            "Light: the light stays exactly as in the first frame for the whole clip, with the same brightness, colours and direction: no fading, no flashes, no change of time of day (only real firelight or candlelight may flicker).",
+            "Colour and content: same colour grading, saturation and contrast as the first frame; do not shift hue or desaturate, and do not change the grade. Every landscape element in the first frame, such as valleys, hills, trees and buildings, stays visible, in place and in its own colour for the whole clip; nothing fades, vanishes or turns into something else" + (fx.isEmpty ? "." : " (apart from \(fx))."),
+            light,
             "Action, from the first second to the last: " + (m.isEmpty ? "everything that would really move in this scene moves gently (water, rain, snow, fire, smoke, mist or flickering light)." : m + ".") +
                 " Everything that moves is in slow motion at roughly a quarter of its natural speed: \(moving) drift, swell and sway only slowly and gently, never fast or rushed. " +
                 "This motion is continuous and steady and repeats in place at the same slow pace for all \(seconds) seconds: nothing starts, builds, peaks or ends, and there are no one-off events (a single splash, a sudden gust). " +
                 (stillClouds ? "The clouds and the sky stay completely still and frozen for the whole clip: no billowing, no drifting, no sliding, no reshaping." : "Clouds keep their places and only billow softly; they never slide across the sky.") + " " +
                 "Anything that turns or flows (a water wheel, a waterfall, a stream) keeps the same direction and speed the whole time and never reverses. " +
-                "People and animals only move a little in place. A bird, animal or person that travels or flies stays in place (it hovers, perches, shifts its weight or flaps where it is) and never crosses the picture. Everything else stays perfectly still. " +
+                "People and animals only move a little in place. A bird, animal or person that travels or flies stays in place (it hovers, perches, shifts its weight or flaps where it is) and never crosses the picture. " + (fx.isEmpty ? "Everything else stays perfectly still. " : "Apart from \(fx), everything else stays perfectly still. ") +
                 "The camera stays static and locked from the first second to the last: it never travels, flies, dollies, drifts or moves forward. Never pan, never tilt, never zoom, never rotate. The last second looks like the first.",
-            "Exclusions: one continuous shot with no visible edit. Static locked camera, no camera movement of any kind: no travelling, no flying, no dolly, no drone, no moving forward, no zoom, no pan, no tilt, no rotation, no shake. No cuts, no mirror flip, no change of scene, no morphing, no new objects, nothing entering or leaving the frame, no people or animals appearing, no text, logos or lettering. One subject only: a single bird, animal or person appears once, with no duplicates, no ghosted or doubled copies, no double heads, wings or limbs, and no second image of it, and no reflection that turns into an object; no motion trails and no see-through echoes." +
+            "Exclusions: one continuous shot with no visible edit. Static locked camera, no camera movement of any kind: no travelling, no flying, no dolly, no drone, no moving forward, no zoom, no pan, no tilt, no rotation, no shake. No cuts, no mirror flip, no change of scene, no morphing, no new objects, nothing entering or leaving the frame" + (fx.isEmpty ? "" : " except \(fx)") + ", no people or animals appearing, no text, logos or lettering. One subject only: a single bird, animal or person appears once, with no duplicates, no ghosted or doubled copies, no double heads, wings or limbs, and no second image of it, and no reflection that turns into an object; no motion trails and no see-through echoes." +
                 (stillClouds ? " No moving clouds, no drifting sky." : ""),
             "Audio: quiet natural ambience of the scene only. No music, no dialogue.",
         ].joined(separator: "\n")
@@ -755,10 +769,12 @@ public enum LoopVideo {
         var options = ClipOptions(seconds: p.clipLength)
         // "stay there" is only bought one step at a time (makeFlight, then makeRestingClip); anything automatic makes an ordinary calm loop
         let flying = p.allowTravel && !p.flightStays
-        if flying { options.seconds = Flight.loopLength(p.clipLength); options.flyTo = p.flyTo }
+        if flying { options.seconds = Flight.loopLength(p.clipLength); options.flyTo = p.flyTo; options.mover = p.mover }
+        options.effects = p.effects
         // a flight's words go as they are: the prompt check could rewrite the flight away
-        let brief = flying ? Flight.clipPrompt(to: p.flyTo, returning: true)
-            : await PromptCheck.fix(clipPrompt(scene: scene, motion: p.motion, style: p.style, seconds: options.generatedSeconds(), stillClouds: p.stillClouds), scene: scene, kind: .clip, apiKey: config.openRouterKey)
+        let brief = flying ? Flight.clipPrompt(to: p.flyTo, returning: true, mover: p.mover, effects: p.effects)
+            : ClipEffect.add(to: await PromptCheck.fix(clipPrompt(scene: scene, motion: p.motion, style: p.style, seconds: options.generatedSeconds(), stillClouds: p.stillClouds, effects: p.effects),
+                                                       scene: scene, kind: .clip, apiKey: config.openRouterKey), p.effects)
         // Anchor both first_frame and last_frame to the same hero picture for a native seamless loop!
         let clip = try await OpenRouterVideo.generate(prompt: brief, firstFrameJPEG: frame, lastFrameJPEG: frame, seconds: options.generatedSeconds(), apiKey: config.openRouterKey,
                                                       resolution: OpenRouterVideo.resolution, exactPrompt: true,
@@ -792,6 +808,14 @@ public enum LoopVideo {
         try keepClip(&p, dir: dir, data: clip.data, cost: clip.costUSD ?? options.price(perSecond768: OpenRouterVideo.fallbackPricePerSecond), config: config, jobID: clip.jobID)
     }
 
+    /// The clip in use was made with other "what moves" or effect settings than the ones chosen now.
+    public static func clipIsOutOfDate(_ p: LoopProject) -> Bool {
+        guard let c = p.clip else { return false }
+        if ClipEffect.ordered(p.effects) != ClipEffect.ordered(p.clipEffects[c] ?? []) { return true }
+        if (p.allowTravel ? p.flyTo : nil) != p.clipFlights[c] { return true }
+        return p.allowTravel && (p.flightStays != (p.openings[c] != nil) || Flight.noun(p.mover) != Flight.noun(p.clipMovers[c]))
+    }
+
     static func keepClip(_ p: inout LoopProject, dir: URL, data: Data, cost: Double, config: Config, jobID: String? = nil) throws {
         let taskBase = p
         let name = "clip-" + (jobID.map { String(stableSeed($0)) } ?? UUID().uuidString) + ".mp4"
@@ -803,12 +827,14 @@ public enum LoopVideo {
         let job = pendingLoopJobs(dir).first { $0.id == jobID }
         if job?.role == "flight" {          // not a scene: it waits for your answer
             p.flights.append(name)
-            p.flightDraft = FlightDraft(file: name, words: job?.options.flyTo ?? "", end: Flight.settledEnd(dir.appendingPathComponent(name)))
+            p.flightDraft = FlightDraft(file: name, words: job?.options.flyTo ?? "", end: Flight.settledEnd(dir.appendingPathComponent(name)),
+                                        mover: job?.options.mover, effects: job?.options.effects)
             p.pendingOptions = nil; try saveMediaResult(p, startedFrom: taskBase, dir: dir); return
         }
         if job?.role == "rest", let opening = job?.opening {
             p.clips.append(name); p.clip = name
             p.openings[name] = opening; p.clipFlights[name] = job?.options.flyTo ?? ""; p.clipWarning = nil
+            p.clipMovers[name] = job?.options.mover ?? ""; p.clipEffects[name] = job?.options.effects ?? []
             if let f = p.flightDraft, f.file == opening.file { p.flightDraft = nil }
             p.trims[name] = nativeJoin(dir.appendingPathComponent(name)) ?? ClipTrim(blend: 0.25)
             p.loopScores[name] = 0; p.loopDrift[name] = 0
@@ -825,7 +851,9 @@ public enum LoopVideo {
             p.pendingOptions = nil; try saveMediaResult(p, startedFrom: taskBase, dir: dir); return
         }
         p.clips.append(name); p.clip = name
+        p.clipEffects[name] = p.pendingOptions?.effects ?? []
         if let to = p.pendingOptions?.flyTo {
+            p.clipMovers[name] = p.pendingOptions?.mover ?? ""
             // the whole clip, never cut to a "best loop" (that would cut the flight out); it ends on the picture it started from
             p.clipWarning = nil; p.clipFlights[name] = to
             p.trims[name] = nativeJoin(dir.appendingPathComponent(name)) ?? ClipTrim(blend: 0.25)
@@ -852,7 +880,7 @@ public enum LoopVideo {
                     p.pendingOptions = job.options
                     try keepClip(&p, dir: dir, data: data, cost: cost ?? job.options.price(perSecond768: OpenRouterVideo.fallbackPricePerSecond), config: config, jobID: job.id)
                     // Live-state acknowledgement clears the ledger after the UI has retained this original.
-                    notes.append(job.role == "flight" ? "The paid flight has been collected. Watch it on the loop clip card and say whether the bird landed where you wanted." : "The paid loop clip has been collected and is now in use.")
+                    notes.append(job.role == "flight" ? "The paid step 1 clip has been collected. Watch it on the loop clip card and say whether the \(Flight.noun(job.options.mover)) got where you wanted." : "The paid loop clip has been collected and is now in use.")
                 } catch { notes.append("The paid job is kept for recovery: " + error.localizedDescription) }
             case .failed:
                 do { try removeLoopJob(job.id, dir: dir); notes.append("A pending loop clip failed at TBC Mischief 2. Check OpenRouter activity before ordering again.") } catch { notes.append(error.localizedDescription) }

@@ -433,19 +433,19 @@ struct LoopView: View {
                     .help("Choose how much motion to loop. You pay for the whole clip. Clips are made at 768p; the long video is 1080p or 4K.")
                 Text(ClipOptions.durationExplanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 SharpenClipsRow(isOn: bind(\.sharpenClips), disabled: working)
-                FlightControls(on: bind(\.allowTravel), words: bind(\.flyTo), busy: working)
+                FlightControls(on: bind(\.allowTravel), words: bind(\.flyTo), mover: moverBinding, effects: bind(\.effects), busy: working)
                 if p.allowTravel {
-                    Picker("What should the bird do?", selection: bind(\.flightStays)) {
-                        Text("Fly over once and stay there").tag(true)
-                        Text("Fly there and back, again and again").tag(false)
+                    Picker("What should the \(Flight.noun(p.mover)) do?", selection: bind(\.flightStays)) {
+                        Text("Go once and stay there").tag(true)
+                        Text("Go there and back, again and again").tag(false)
                     }.pickerStyle(.radioGroup).disabled(working)
                     Text(p.flightStays
-                         ? "Two steps. First the flight (≈ \(OpenRouter.formatUSD(model.loopFlightPrice))). You watch it, and only if you like it the app makes the bird resting at its new spot (≈ \(OpenRouter.formatUSD(model.loopRestPrice))). Together ≈ \(OpenRouter.formatUSD(model.loopFlightPrice + model.loopRestPrice)). The bird flies once, then rests for the rest of the video."
-                         : "A flight clip is at least 10 seconds: there, a short rest, and back (≈ \(OpenRouter.formatUSD(model.loopClipPrice))). Watch each one; the video maker can still get it wrong.")
+                         ? "Two steps. First the trip (≈ \(OpenRouter.formatUSD(model.loopFlightPrice))). You watch it, and only if you like it the app makes a calm clip of the \(Flight.noun(p.mover)) resting at the new spot (≈ \(OpenRouter.formatUSD(model.loopRestPrice))). Together ≈ \(OpenRouter.formatUSD(model.loopFlightPrice + model.loopRestPrice)). The \(Flight.noun(p.mover)) goes once, then rests for the rest of the video."
+                         : "This clip is at least 10 seconds: there, a short rest, and back (≈ \(OpenRouter.formatUSD(model.loopClipPrice))). Watch each one; the video maker can still get it wrong.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                if let c = p.clip, p.flightDraft == nil, (p.allowTravel ? p.flyTo : nil) != p.clipFlights[c] || (p.allowTravel && p.flightStays != (p.openings[c] != nil)) {
-                    Label("The clip you have was made with different flight settings. Make a new one to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                if p.flightDraft == nil, LoopVideo.clipIsOutOfDate(p) {
+                    Label("The clip you have was made with different movement settings. Make a new one to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
                 if let f = p.flightDraft { flightQuestion(f) }
                 ClipFirstFrameView(file: model.loopFile(p.picture), isLoop: true)
@@ -456,7 +456,7 @@ struct LoopView: View {
                         if moveStyle == 0 {
 if p.allowTravel && p.flightStays {
     if p.flightDraft == nil {
-        Button { confirmFlight = true } label: { Label("Make the flight (step 1 of 2, ≈ \(OpenRouter.formatUSD(model.loopFlightPrice)))", systemImage: "bird") }
+        Button { confirmFlight = true } label: { Label("Make the \(Flight.noun(p.mover)) go (step 1 of 2, ≈ \(OpenRouter.formatUSD(model.loopFlightPrice)))", systemImage: "arrow.right.circle") }
             .buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
     }
 } else {
@@ -523,11 +523,11 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
         }
         .onAppear { syncMoveStyle() }
         .onChange(of: p.clip) { _, _ in syncMoveStyle() }
-        .confirmationDialog("Make the flight?", isPresented: $confirmFlight, titleVisibility: .visible) {
-            Button("Make the flight (≈ \(OpenRouter.formatUSD(model.loopFlightPrice)))") { model.loopMakeFlight() }
+        .confirmationDialog("Make the \(Flight.noun(p.mover)) go?", isPresented: $confirmFlight, titleVisibility: .visible) {
+            Button("Make step 1 (≈ \(OpenRouter.formatUSD(model.loopFlightPrice)))") { model.loopMakeFlight() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This is step 1 of 2. The flight costs about \(OpenRouter.formatUSD(model.loopFlightPrice)). If you like it, the resting clip costs about \(OpenRouter.formatUSD(model.loopRestPrice)) more (about \(OpenRouter.formatUSD(model.loopFlightPrice + model.loopRestPrice)) in all). It takes a few minutes; you can keep working.")
+            Text("This is step 1 of 2. It costs about \(OpenRouter.formatUSD(model.loopFlightPrice)). If you like it, the resting clip costs about \(OpenRouter.formatUSD(model.loopRestPrice)) more (about \(OpenRouter.formatUSD(model.loopFlightPrice + model.loopRestPrice)) in all). It takes a few minutes; you can keep working.")
         }
         .confirmationDialog("Make the loop clip?", isPresented: $confirmClip, titleVisibility: .visible) {
             Button("Make it (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))") { model.loopMakeClip() }
@@ -536,17 +536,31 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
             Text(loopClipConfirmation)
         }
     }
-    /// Step 2 of "Fly over once and stay there": watch the flight, then decide.
+    /// Choosing an animal that goes on the ground selects "go once and stay there"; choosing a flyer again goes back to there and back.
+    var moverBinding: Binding<String> {
+        Binding(get: { model.loopProject?.mover ?? "" }, set: { v in
+            model.editLoop { q in
+                let was = Flight.isWalker(q.mover)
+                q.mover = v
+                if Flight.isWalker(v) != was { q.flightStays = !was }
+            }
+        })
+    }
+
+    /// Step 2 of "Go once and stay there": watch the trip, then decide.
     func flightQuestion(_ f: FlightDraft) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Did the bird land where you wanted?").font(.headline)
+            Text(Flight.noun(f.mover).lowercased() == "bird" ? "Did the bird land where you wanted?" : "Did the \(Flight.noun(f.mover)) end up where you wanted?").font(.headline)
+            if Flight.noun(f.mover) != Flight.noun(p.mover) || f.words != p.flyTo || Set(f.effects ?? []) != Set(p.effects) {
+                Label("You changed the movement settings after this clip was made. Press “No, try step 1 again” to use the new ones.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
             if let u = model.loopFile(f.file) {
                 LoopingPlayer(url: u).aspectRatio(16.0 / 9, contentMode: .fit).frame(maxWidth: 480).id(f.file)
-                Button("Watch it full screen") { FullScreenPlayer.show(u, title: "The flight", loop: true, muted: true) }
+                Button("Watch it full screen") { FullScreenPlayer.show(u, title: "Step 1", loop: true, muted: true) }
             }
-            Text("(It repeats here so you can look again. In your video it flies only once.)").font(.caption).foregroundStyle(.secondary)
-            Button("Yes, make it rest there (≈ \(OpenRouter.formatUSD(model.loopRestPrice)))") { model.loopMakeRestingClip() }.buttonStyle(.borderedProminent)
-            Button("No, try the flight again (≈ \(OpenRouter.formatUSD(model.loopFlightPrice)))") { model.loopMakeFlight() }
+            Text("(It repeats here so you can look again. In your video the \(Flight.noun(f.mover)) goes only once.)").font(.caption).foregroundStyle(.secondary)
+            Button("Yes, make \(Flight.pronoun(f.mover)) rest there (≈ \(OpenRouter.formatUSD(model.loopRestPrice)))") { model.loopMakeRestingClip() }.buttonStyle(.borderedProminent)
+            Button("No, try step 1 again (≈ \(OpenRouter.formatUSD(model.loopFlightPrice)))") { model.loopMakeFlight() }
             Button("Stop (keep what I had)") { model.loopDropFlight() }
         }.disabled(working).padding(10).background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.1)))
     }

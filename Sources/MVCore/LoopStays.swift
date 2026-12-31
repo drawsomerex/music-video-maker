@@ -8,7 +8,8 @@ import AVFoundation
 
 public struct FlightDraft: Codable, Equatable {
     public var file: String, words: String
-    public var end: Double          // where the bird has landed and settled (seconds into the flight); the flight plays up to here
+    public var end: Double          // where it has arrived and settled (seconds into the flight); the flight plays up to here
+    public var mover: String? = nil, effects: [ClipEffect]? = nil     // what it was made with; the resting clip uses the same
 }
 
 public struct LoopOpening: Codable, Equatable {
@@ -75,8 +76,9 @@ extension LoopVideo {
         try requireNothingPending(p, dir: dir)
         guard let pic = p.picture, let frame = Pipeline.firstFrameJPEG(file: dir.appendingPathComponent(pic)) else { throw MVError("Make or add the picture first. The clip starts from it.") }
         var options = ClipOptions(seconds: Flight.loopSeconds); options.flyTo = p.flyTo
+        options.mover = p.mover; options.effects = p.effects
         let record = options
-        let clip = try await maker(Flight.clipPrompt(to: p.flyTo, returning: false), frame, nil, options.generatedSeconds()) { id in
+        let clip = try await maker(Flight.clipPrompt(to: p.flyTo, returning: false, mover: p.mover, effects: p.effects), frame, nil, options.generatedSeconds()) { id in
             try recordLoopJob(PendingLoopJob(id: id, options: record, role: "flight"), dir: dir)
         }
         p.pendingOptions = options
@@ -89,10 +91,11 @@ extension LoopVideo {
     }
     static func makeRestingClip(_ p: inout LoopProject, dir: URL, config: Config, maker: ClipMaker) async throws {
         try requireNothingPending(p, dir: dir)
-        guard let flight = p.flightDraft, let frame = Flight.frameJPEG(dir.appendingPathComponent(flight.file), at: flight.end) else { throw MVError("Make the flight first.") }
+        guard let flight = p.flightDraft, let frame = Flight.frameJPEG(dir.appendingPathComponent(flight.file), at: flight.end) else { throw MVError("Make step 1 first.") }
         var options = ClipOptions(seconds: p.clipLength); options.flyTo = flight.words
+        options.mover = flight.mover; options.effects = flight.effects
         let record = options
-        let clip = try await maker(Flight.restingPrompt, frame, frame, options.generatedSeconds()) { id in
+        let clip = try await maker(Flight.resting(mover: flight.mover ?? "", effects: flight.effects ?? []), frame, frame, options.generatedSeconds()) { id in
             try recordLoopJob(PendingLoopJob(id: id, options: record, role: "rest", opening: LoopOpening(file: flight.file, end: flight.end)), dir: dir)
         }
         p.pendingOptions = options

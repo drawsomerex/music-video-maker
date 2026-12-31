@@ -4,6 +4,11 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+### What you can do now
+- **Have other things move, not only a bird.** The choice is now "Something moves from one spot to another". Say what moves (bird, butterfly, dragonfly, deer, antelope, squirrel, or type your own) and where to. For a deer, antelope or squirrel it starts on "Go once and stay there".
+- **Add falling snow, glitter or rays of sun.** Tick the box, then make a new clip. This works in looping videos and music videos.
+- If you change what moves or a tick box, the app tells you to make a new clip.
+- The other animals and the three tick boxes have not yet been tried with the video maker, so watch each clip. A bird going there and back is asked for exactly as before.
 
 ## [2.0.26] - 2026-12-30
 ### What you can do now

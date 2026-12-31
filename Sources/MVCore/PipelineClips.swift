@@ -22,7 +22,7 @@ extension Pipeline {
 
     /// A clip that has been ordered (and so paid for) but not yet saved. It is written to disk the moment TBC Mischief 2 accepts the order, so a clip is never lost
     /// if the app is closed while it is being made.
-    public struct PendingClipJob: Codable { public var job: String; public var section: Int; public var seconds: Int; public var offset: Double; public var prompt: String; public var started: Date; public var usedSeconds: Int? = nil; public var sharp: Bool? = nil; public var flight: String? = nil }
+    public struct PendingClipJob: Codable { public var job: String; public var section: Int; public var seconds: Int; public var offset: Double; public var prompt: String; public var started: Date; public var usedSeconds: Int? = nil; public var sharp: Bool? = nil; public var flight: String? = nil; public var mover: String? = nil; public var effects: [ClipEffect]? = nil }
     static let pendingVideoLock = NSRecursiveLock()
     static func pendingURL(_ work: URL) -> URL { work.appendingPathComponent("pending_video_jobs.json") }
     public static func pendingClipJobs(work: URL) -> [PendingClipJob] {
@@ -48,7 +48,7 @@ extension Pipeline {
     }
 
     /// Saves a finished clip into the project: the video, its last frame, the two most prominent features on that frame, and the cost.
-    static func finalizeClip(plan: inout Plan, section index: Int, data: Data, costUSD: Double?, jobID: String, seconds: Int, prompt: String, offset: Double, work: URL, config: Config, flight: String? = nil) async throws -> SectionClip {
+    static func finalizeClip(plan: inout Plan, section index: Int, data: Data, costUSD: Double?, jobID: String, seconds: Int, prompt: String, offset: Double, work: URL, config: Config, flight: String? = nil, mover: String? = nil, effects: [ClipEffect]? = nil) async throws -> SectionClip {
         guard index >= -1, index < plan.sections.count else { throw MVError("The original picture section is no longer available; the paid job is kept for recovery.") }
         let section = index < 0 ? plan.intro : plan.sections[index]
         if let existing = (section.clips + section.retainedClips).first(where: { $0.jobID == jobID }) { return existing }
@@ -68,7 +68,7 @@ extension Pipeline {
               let dest = CGImageDestinationCreateWithURL(work.appendingPathComponent(last) as CFURL, "public.jpeg" as CFString, 1, nil) else { throw MVError("Couldn't read the last frame of the clip.") }
         CGImageDestinationAddImage(dest, lastImg, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary); CGImageDestinationFinalize(dest)
         var c = SectionClip()
-        c.jobID = jobID; c.flight = flight; c.trimEnd = nil
+        c.jobID = jobID; c.flight = flight; c.mover = mover; c.effects = effects; c.trimEnd = nil
         c.file = file; c.lastFrame = last; c.seconds = dur; c.offset = offset; c.prompt = prompt
         c.costUSD = costUSD ?? Double(seconds) * OpenRouterVideo.fallbackPricePerSecond
         plan.totalVideoCostUSD += c.costUSD
@@ -93,7 +93,7 @@ extension Pipeline {
 
     /// Makes ONE clip of `seconds` from `firstFrame` (a file in the project folder). Saves it, its last frame and the cost; the caller adds it to the section.
     public static func makeClip(plan: inout Plan, section index: Int, seconds: Int, prompt: String, firstFrame: String, offset: Double, work: URL, config: Config = .load(),
-                                onJob: ((String) -> Void)? = nil, onPhase: ((String) -> Void)? = nil, options: ClipOptions = ClipOptions(), flight: String? = nil, landing: String? = nil) async throws -> SectionClip {
+                                onJob: ((String) -> Void)? = nil, onPhase: ((String) -> Void)? = nil, options: ClipOptions = ClipOptions(), flight: String? = nil, landing: String? = nil, mover: String? = nil, effects: [ClipEffect]? = nil) async throws -> SectionClip {
         guard let frame = firstFrameJPEG(file: work.appendingPathComponent(firstFrame)) else { throw MVError("Couldn't read the picture to start the clip from.") }
         var last: Data? = nil
         if let landing {
@@ -101,10 +101,10 @@ extension Pipeline {
             last = l
         }
         let result = try await OpenRouterVideo.generate(prompt: prompt, firstFrameJPEG: frame, lastFrameJPEG: last, seconds: seconds, apiKey: config.openRouterKey, resolution: options.resolution, onJob: { id in
-            try recordPending(PendingClipJob(job: id, section: index, seconds: seconds, offset: offset, prompt: prompt, started: Date(), flight: flight), work: work)
+            try recordPending(PendingClipJob(job: id, section: index, seconds: seconds, offset: offset, prompt: prompt, started: Date(), flight: flight, mover: mover, effects: effects), work: work)
             onJob?(id)
         }, onPhase: onPhase)
-        let c = try await finalizeClip(plan: &plan, section: index, data: result.data, costUSD: result.costUSD, jobID: result.jobID, seconds: seconds, prompt: prompt, offset: offset, work: work, config: config, flight: flight)
+        let c = try await finalizeClip(plan: &plan, section: index, data: result.data, costUSD: result.costUSD, jobID: result.jobID, seconds: seconds, prompt: prompt, offset: offset, work: work, config: config, flight: flight, mover: mover, effects: effects)
         return c
     }
 
@@ -119,7 +119,7 @@ extension Pipeline {
             if let fetch { status = await fetch(job.job, config.openRouterKey) } else { status = await OpenRouterVideo.fetchFinished(jobID: job.job, apiKey: config.openRouterKey) }
             switch status {
             case .finished(let data, let cost):
-                guard job.section < plan.sections.count, let c = try? await finalizeClip(plan: &plan, section: job.section, data: data, costUSD: cost, jobID: job.job, seconds: job.seconds, prompt: job.prompt, offset: job.offset, work: work, config: config, flight: job.flight) else { continue }
+                guard job.section < plan.sections.count, let c = try? await finalizeClip(plan: &plan, section: job.section, data: data, costUSD: cost, jobID: job.job, seconds: job.seconds, prompt: job.prompt, offset: job.offset, work: work, config: config, flight: job.flight, mover: job.mover, effects: job.effects) else { continue }
                 // The UI acknowledges this job only after its live state has also saved the retained original.
                 notes.append("A video clip for picture \(job.section + 1) that was still being made when the app closed has been saved (\(OpenRouter.formatUSD(c.costUSD))). Choose “Video clip” under that picture to use it.")
             case .failed: left.removeAll { $0.job == job.job }

@@ -64,20 +64,23 @@ struct ClipPanel: View {
             clipOptions
             FlightControls(on: Binding(get: { sec.clipOptions.flyTo != nil }, set: { v in model.editClipOptions(section: section) { $0.flyTo = v ? "" : nil } }),
                            words: Binding(get: { sec.clipOptions.flyTo ?? "" }, set: { v in model.editClipOptions(section: section, coalesce: true) { if $0.flyTo != nil { $0.flyTo = v } } }),
+                           mover: Binding(get: { sec.clipOptions.mover ?? "" }, set: { v in model.editClipOptions(section: section, coalesce: true) { $0.mover = v } }),
+                           effects: Binding(get: { sec.clipOptions.effects ?? [] }, set: { v in model.editClipOptions(section: section) { $0.effects = v.isEmpty ? nil : v } }),
                            busy: job != nil || model.busy)
             if sec.clipOptions.flyTo != nil {
-                Text("A one-way flight: it starts from this picture and stays where it lands. This has not been tested with the video maker yet, so watch the clip.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("A one-way trip: the \(Flight.noun(sec.clipOptions.mover)) starts from this picture and stays where it arrives. This has not been tested with the video maker yet, so watch the clip.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button("Use my own landing picture (optional)…") { model.chooseLanding(section: section) }.disabled(job != nil || model.busy)
-                        .help("A picture of the same scene with the bird at its new spot. It is used exactly as it is, as the clip's last frame.")
+                    Button("Use my own ending picture (optional)…") { model.chooseLanding(section: section) }.disabled(job != nil || model.busy)
+                        .help("A picture of the same scene with the \(Flight.noun(sec.clipOptions.mover)) at the new spot. It is used exactly as it is, as the clip's last frame.")
                     if let name = model.landingFile(section: section), let w = work {
                         Thumb(file: w.appendingPathComponent(name)).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 5))
                         Button("Remove") { model.editClipOptions(section: section) { $0.landing = nil } }.disabled(job != nil || model.busy)
                     }
                 }
             }
-            if let first = sec.clips.first, first.flight != sec.clipOptions.flyTo {
-                Label("The clip you have was made with different flight settings. Make a new clip to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            if let first = sec.clips.first, first.flight != sec.clipOptions.flyTo || (first.flight != nil && Flight.noun(first.mover) != Flight.noun(sec.clipOptions.mover))
+                || Set(first.effects ?? []) != Set(sec.clipOptions.effects ?? []) {
+                Label("The clip you have was made with different movement settings. Make a new clip to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             ClipFirstFrameView(file: sec.selectedCandidate?.fullFile.flatMap { name in work?.appendingPathComponent(name) })
             if let work, !Pipeline.pendingClipJobs(work: work).isEmpty {

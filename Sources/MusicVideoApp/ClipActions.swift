@@ -45,7 +45,7 @@ extension AppModel {
         checkpoint("Change clip options"); edit(section) { section in section.clipOptions.seconds = seconds; TimelineEditor.editMedia(&section) { $0.repeatClips = repeatClip && $0.clips.count <= 1 } }
     }
     func editClipOptions(section: Int, coalesce: Bool = false, _ f: (inout ClipOptions) -> Void) {
-        checkpoint("Change flight", coalesce: coalesce); edit(section) { f(&$0.clipOptions) }
+        checkpoint("Change what moves", coalesce: coalesce); edit(section) { f(&$0.clipOptions) }
     }
     /// The landing picture for this section, if it was made from the picture now in use and is still on disk.
     func landingFile(section: Int) -> String? {
@@ -54,7 +54,7 @@ extension AppModel {
         return name
     }
     func chooseLanding(section: Int) {
-        let o = NSOpenPanel(); o.allowedContentTypes = [.image]; o.message = "Choose the landing picture: the same scene with the bird at its new spot"
+        let o = NSOpenPanel(); o.allowedContentTypes = [.image]; o.message = "Choose the ending picture: the same scene with the \(Flight.noun(sectionRef(section)?.clipOptions.mover)) at the new spot"
         guard o.runModal() == .OK, let u = o.url, let w = workDir, let from = sectionRef(section)?.selectedCandidate?.fullFile else { return }
         guard let data = Pipeline.firstFrameJPEG(file: u) else { errorMessage = "That picture couldn't be read."; return }
         keepLanding(data, section: section, from: from, work: w)
@@ -168,12 +168,14 @@ extension AppModel {
             let offset = all.reduce(0) { $0 + $1.playSeconds }
             let firstFrame = all.last?.lastFrame ?? sec0.selectedCandidate?.fullFile ?? ""
             let flight = all.isEmpty ? sec0.clipOptions.flyTo : nil          // the first clip flies; later ones carry on from where it landed
-            let prompt = flight.map { Flight.clipPrompt(to: $0, returning: false) }
-                ?? (k < shots.count ? shots[k] : sec0.prompt) + " Bright, well lit, smooth natural motion that obeys real-world physics, no text."
+            let mover = sec0.clipOptions.mover, effects = sec0.clipOptions.effects ?? []
+            let prompt = flight.map { Flight.clipPrompt(to: $0, returning: false, mover: mover ?? "", effects: effects) }
+                ?? ClipEffect.add(to: (k < shots.count ? shots[k] : sec0.prompt) + " Bright, well lit, smooth natural motion that obeys real-world physics, no text.", effects)
             guard var p = plan else { return }
             let before = p
             var clip = try await Pipeline.makeClip(plan: &p, section: section, seconds: job.secondsList[k], prompt: prompt, firstFrame: firstFrame, offset: offset, work: w, config: config,
-                                                   onPhase: { ph in Task { @MainActor in if self.clipJob?.id == job.id { self.clipJob?.phase = ph } } }, options: chain ? ClipOptions() : sec0.clipOptions, flight: flight, landing: flight == nil ? nil : landingFile(section: section))
+                                                   onPhase: { ph in Task { @MainActor in if self.clipJob?.id == job.id { self.clipJob?.phase = ph } } }, options: chain ? ClipOptions() : sec0.clipOptions, flight: flight, landing: flight == nil ? nil : landingFile(section: section),
+                                                   mover: flight == nil ? nil : mover, effects: sec0.clipOptions.effects)
             if config.videoRealismCheck && !Task.isCancelled {
                 clipJob?.phase = "Checking the clip looks physically believable…"
                 let r = await Pipeline.realismWarning(clipFile: w.appendingPathComponent(clip.file), idea: sec0.prompt, config: config)

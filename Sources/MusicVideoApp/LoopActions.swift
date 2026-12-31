@@ -194,6 +194,8 @@ extension AppModel {
                         cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { old, _ in old }
                         cur.clipFlights.merge(done.clipFlights) { old, _ in old }
+                        cur.clipMovers.merge(done.clipMovers) { old, _ in old }
+                        cur.clipEffects.merge(done.clipEffects) { old, _ in old }
                         for file in done.flights where !cur.flights.contains(file) { cur.flights.append(file) }
                         cur.openings.merge(done.openings) { old, _ in old }
                         if cur.flightDraft == p0.flightDraft { cur.flightDraft = done.flightDraft }
@@ -214,6 +216,8 @@ extension AppModel {
                     cur.versionCosts.merge(done.versionCosts) { _, new in new }; cur.versionQualities.merge(done.versionQualities) { _, new in new }
                     cur.motionByPicture.merge(done.motionByPicture) { _, new in new }
                     cur.clipFlights.merge(done.clipFlights) { _, new in new }
+                    cur.clipMovers.merge(done.clipMovers) { _, new in new }
+                    cur.clipEffects.merge(done.clipEffects) { _, new in new }
                     for file in done.flights where !cur.flights.contains(file) { cur.flights.append(file) }
                     cur.openings.merge(done.openings) { _, new in new }
                     if cur.flightDraft == p0.flightDraft { cur.flightDraft = done.flightDraft }
@@ -386,7 +390,7 @@ extension AppModel {
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
         config = Config.load()
         let cfg = config, price = loopFlightPrice
-        runLoop("Making the bird's flight…", estimate: 240) { [weak self] p, d in
+        runLoop("Making the \(Flight.noun(loopProject?.mover)) go…", estimate: 240) { [weak self] p, d in
             try await self?.requireCredit(price, cfg)
             var q = p
             try await LoopVideo.makeFlight(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } }
