@@ -413,9 +413,7 @@ public enum VideoRenderer {
         }
         let startTime = Date()
         let vq = DispatchQueue(label: "mv.video"), aq = DispatchQueue(label: "mv.audio")
-        let group = DispatchGroup()
-        group.enter()
-        if aIn != nil { group.enter() }
+        let ends = ExportWait(tracks: aIn == nil ? ["video"] : ["video", "audio"])
         nonisolated(unsafe) var next = 0
         nonisolated(unsafe) var pendingQueue: [(Int, CVPixelBuffer)] = []
         nonisolated(unsafe) var vDone = false, aDone = false, cancelled = false
@@ -431,11 +429,12 @@ public enum VideoRenderer {
             while vIn.isReadyForMoreMediaData {
                 if cancelled {
                     pendingQueue.removeAll()
-                    vDone = true; vIn.markAsFinished(); group.leave(); return
+                    vDone = true; vIn.markAsFinished(); ends.finish("video"); return
                 }
                 if !pendingQueue.isEmpty {
                     let (frameIdx, buf) = pendingQueue.removeFirst()
-                    adaptor.append(buf, withPresentationTime: CMTime(value: CMTimeValue(frameIdx), timescale: CMTimeScale(fps)))
+                    if !adaptor.append(buf, withPresentationTime: CMTime(value: CMTimeValue(frameIdx), timescale: CMTimeScale(fps))) { vDone = true; return }
+                    ends.alive()
                     let written = frameIdx + 1
                     if written % max(1, workers()) == 0 || written == total {
                         let done = Double(written) / Double(total)
@@ -445,7 +444,7 @@ public enum VideoRenderer {
                     continue
                 }
                 if next >= total {
-                    vDone = true; vIn.markAsFinished(); group.leave(); return
+                    vDone = true; vIn.markAsFinished(); ends.finish("video"); return
                 }
                 // Bound uncompressed frames by bytes as well as CPU count (4K BGRA is ~33 MB/frame).
                 let frameBytes = max(1, W * H * 4)
@@ -485,11 +484,11 @@ public enum VideoRenderer {
         aIn.requestMediaDataWhenReady(on: aq) {
             guard !aDone else { return }
             while aIn.isReadyForMoreMediaData {
-                if cancelled { aDone = true; aIn.markAsFinished(); group.leave(); return }
+                if cancelled { aDone = true; aIn.markAsFinished(); ends.finish("audio"); return }
                 if let aOut {
-                    if let sb = aOut.copyNextSampleBuffer() { aIn.append(sb) } else { aDone = true; aIn.markAsFinished(); group.leave(); return }
+                    if let sb = aOut.copyNextSampleBuffer() { if !aIn.append(sb) { aDone = true; return }; ends.alive() } else { aDone = true; aIn.markAsFinished(); ends.finish("audio"); return }
                 } else {
-                    if pcmCursor >= pcmTotalFrames { aDone = true; aIn.markAsFinished(); group.leave(); return }
+                    if pcmCursor >= pcmTotalFrames { aDone = true; aIn.markAsFinished(); ends.finish("audio"); return }
                     let n = min(4800, pcmTotalFrames - pcmCursor)
                     for i in 0..<(n * 2) { pcmChunk[i] = 0 }
                     let songFrames = pcmSong.count / 2
@@ -522,25 +521,18 @@ public enum VideoRenderer {
                         pcmChunk.withUnsafeBytes { _ = CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: n * 8) }
                         var sb: CMSampleBuffer?
                         CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: afmt, sampleCount: n, presentationTimeStamp: CMTime(value: CMTimeValue(pcmCursor), timescale: 48000), packetDescriptions: nil, sampleBufferOut: &sb)
-                        if let sb { aIn.append(sb) }
+                        if let sb, !aIn.append(sb) { aDone = true; return }
                     }
-                    pcmCursor += n
+                    pcmCursor += n; ends.alive()
                 }
             }
         }
         }
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in group.notify(queue: .global()) { c.resume() } }
-        } onCancel: {
-            cancelled = true
-        }
-        if cancelled || Task.isCancelled {
-            reader?.cancelReading()
-            writer.cancelWriting()
-            try? FileManager.default.removeItem(at: output)
-            cleanupTempFiles()
-            throw CancellationError()
-        }
+        func giveUp() { cancelled = true; reader?.cancelReading(); writer.cancelWriting(); try? FileManager.default.removeItem(at: output); cleanupTempFiles() }
+        do {
+            try await withTaskCancellationHandler { try await ends.wait(writer: writer, output: output) } onCancel: { cancelled = true }
+        } catch { giveUp(); throw error }
+        if cancelled || Task.isCancelled { giveUp(); throw CancellationError() }
         await writer.finishWriting()
         cleanupTempFiles()
         if writer.status != .completed { throw MVError("Encoding failed: \(writer.error?.localizedDescription ?? "unknown")") }
