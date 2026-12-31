@@ -4,6 +4,8 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+
+## [2.0.28] - 2026-12-31
 ### What you can do now
 - **Choose what each clip does: "Loops (repeats smoothly)" or "Plays once (does what you describe)".** This works in looping videos and music videos.
 - **Plays once:** type what should happen. Your picture and your words are sent exactly as you typed them. The clip plays once, then the picture holds still.
