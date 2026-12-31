@@ -173,6 +173,7 @@ public struct LoopProject: Codable, Equatable {
     public var kenBurnsPaths: [String: LoopVideo.KenBurnsPath] = [:]     // each picture's own slow pan and zoom (its points), kept per picture so every scene has its own
     public var cameraShots: [String: CameraShot] = [:]     // each picture's camera move made with the camera director (kenBurnsPaths is still written beside it, for older copies of the app)
     public var stillClouds = false               // the clip's instructions freeze the clouds and the sky (no billowing, no drifting)
+    public var allowTravel = false               // true allows a bird, butterfly or animal to fly/travel cleanly in a round-trip loop instead of hovering in place
     public var pendingJob: String?              // a video clip job that was paid for but not collected yet (the app was closed)
     public var hours = 1.0
     public var imagesUSD = 0.0, videoUSD = 0.0, pictureCount = 0
@@ -195,7 +196,7 @@ public struct LoopProject: Codable, Equatable {
     public init() {}
     public var shownTitle: String { screenTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? title : screenTitle }
 
-    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, includeMusic, exportAudioFile, exportAudioName, exportHeight, exportHEVC, stillClouds, cameraShots }
+    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, includeMusic, exportAudioFile, exportAudioName, exportHeight, exportHEVC, stillClouds, allowTravel, cameraShots }
     public init(from d: Decoder) throws {                          // every field has a default, so older loop projects always open
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -224,6 +225,7 @@ public struct LoopProject: Codable, Equatable {
         sharpClip = try c.decodeIfPresent(Bool.self, forKey: .sharpClip) ?? false; pendingJob = try c.decodeIfPresent(String.self, forKey: .pendingJob)
         clearSky = try c.decodeIfPresent(Bool.self, forKey: .clearSky) ?? false
         stillClouds = try c.decodeIfPresent(Bool.self, forKey: .stillClouds) ?? false
+        allowTravel = try c.decodeIfPresent(Bool.self, forKey: .allowTravel) ?? false
         kenBurnsPaths = try c.decodeIfPresent([String: LoopVideo.KenBurnsPath].self, forKey: .kenBurnsPaths) ?? [:]
         cameraShots = ((try? c.decodeIfPresent([String: CameraShot].self, forKey: .cameraShots)) ?? nil) ?? [:]     // a newer or damaged move never stops a project opening
         subject = try c.decodeIfPresent(String.self, forKey: .subject)
@@ -661,11 +663,17 @@ public enum LoopVideo {
     /// The clip brief for a locked-off still-frame cinemagraph (TBC Mischief 2 with `first_frame == last_frame`).
     /// Keeps every framing/element/colour anchor exact, front-loads the stationary tripod frame (no "cinema camera" wording that biases video models toward pan/tilt),
     /// and forbids pan, tilt, zoom, drift, and cuts while describing only gentle in-place motion.
-    public static func clipPrompt(scene: String, motion: String = "", style: String = "", seconds: Int = 15, stillClouds: Bool = false) -> String {
+    public static func clipPrompt(scene: String, motion: String = "", style: String = "", seconds: Int = 15, stillClouds: Bool = false, allowTravel: Bool = false) -> String {
         let m = motion.trimmingCharacters(in: CharacterSet(charactersIn: " \n.")), sc = scene.trimmingCharacters(in: .whitespacesAndNewlines)
         let st = StylePreset.withoutLighting(style).trimmingCharacters(in: CharacterSet(charactersIn: " \n."))
         let photographic = ["photo", "realistic", "cinematic", "35mm", "film still", "documentary", "live-action", "live action"].contains { st.lowercased().contains($0) }
         let moving = stillClouds ? "water, waves, foliage and smoke" : "water, waves, clouds, foliage and smoke"
+        let subjectMotion = allowTravel
+            ? "The main subject (such as a bird, butterfly or animal) may take off naturally, fly or travel cleanly across the frame to its destination, pause or move naturally there, and return smoothly to its exact starting position and pose by the end of the clip to match the last frame. Keep wingbeats and movement physically natural and continuous — never freeze or hover awkwardly in mid-air. Everything else stays perfectly still. "
+            : "People and animals only move a little in place. A bird, animal or person that travels or flies stays in place (it hovers, perches, shifts its weight or flaps where it is) and never crosses the picture. Everything else stays perfectly still. "
+        let exclusionsEnd = allowTravel
+            ? "No cuts, no mirror flip, no change of scene, no morphing, no new objects, no text, logos or lettering. One subject only: a single bird, animal or person appears once, with no duplicates, no ghosted or doubled copies, no double heads, wings or limbs, and no second image of it, and no reflection that turns into an object; no motion trails and no see-through echoes."
+            : "No cuts, no mirror flip, no change of scene, no morphing, no new objects, nothing entering or leaving the frame, no people or animals appearing, no text, logos or lettering. One subject only: a single bird, animal or person appears once, with no duplicates, no ghosted or doubled copies, no double heads, wings or limbs, and no second image of it, and no reflection that turns into an object; no motion trails and no see-through echoes."
         return [
             "Still frame cinemagraph — every edge, corner, horizon and background stays frozen in the exact pixel position of the first frame for the entire clip. Only the moving elements inside the frame animate gently in place. " +
                 "Static locked camera: the camera stands at one fixed point and the frame never moves. The camera does not move at all for the whole clip: no travelling, no flying, no dolly, no drone, no moving forward, no pan, no tilt, no zoom, no push-in, no drift, no shake.",
@@ -680,38 +688,40 @@ public enum LoopVideo {
                 "This motion is continuous and steady and repeats in place at the same slow pace for all \(seconds) seconds: nothing starts, builds, peaks or ends, and there are no one-off events (a single splash, a sudden gust). " +
                 (stillClouds ? "The clouds and the sky stay completely still and frozen for the whole clip: no billowing, no drifting, no sliding, no reshaping." : "Clouds keep their places and only billow softly; they never slide across the sky.") + " " +
                 "Anything that turns or flows (a water wheel, a waterfall, a stream) keeps the same direction and speed the whole time and never reverses. " +
-                "People and animals only move a little in place. A bird, animal or person that travels or flies stays in place (it hovers, perches, shifts its weight or flaps where it is) and never crosses the picture. Everything else stays perfectly still. " +
+                subjectMotion +
                 "The camera stays static and locked from the first second to the last: it never travels, flies, dollies, drifts or moves forward. Never pan, never tilt, never zoom, never rotate. The last second looks like the first.",
-            "Exclusions: one continuous shot with no visible edit. Static locked camera, no camera movement of any kind: no travelling, no flying, no dolly, no drone, no moving forward, no zoom, no pan, no tilt, no rotation, no shake. No cuts, no mirror flip, no change of scene, no morphing, no new objects, nothing entering or leaving the frame, no people or animals appearing, no text, logos or lettering. One subject only: a single bird, animal or person appears once, with no duplicates, no ghosted or doubled copies, no double heads, wings or limbs, and no second image of it, and no reflection that turns into an object; no motion trails and no see-through echoes." +
+            "Exclusions: one continuous shot with no visible edit. Static locked camera, no camera movement of any kind: no travelling, no flying, no dolly, no drone, no moving forward, no zoom, no pan, no tilt, no rotation, no shake. " + exclusionsEnd +
                 (stillClouds ? " No moving clouds, no drifting sky." : ""),
             "Audio: quiet natural ambience of the scene only. No music, no dialogue.",
         ].joined(separator: "\n")
     }
 
-    /// The instruction for listing what moves in the picture (a separate wording when the clouds must stay still).
-    static func motionInstructions(stillClouds: Bool = false) -> String {
+    /// The instruction for listing what moves in the picture (separate wordings for frozen clouds and round-trip subject travel).
+    static func motionInstructions(stillClouds: Bool = false, allowTravel: Bool = false) -> String {
         let sky = stillClouds
             ? "the clouds and the sky never move at all (do not say the clouds or the sky move in any way); "
             : "clouds and mist only billow softly where they are, very slowly, never drifting across; "
         let example = stillClouds
             ? "\"snow falling gently, smoke curling from the chimney, firelight flickering in the window; the cabin, the clouds and the pines stay still\""
             : "\"snow falling gently, smoke curling from the chimney, firelight flickering in the window, clouds billowing softly in place; the cabin and the pines stay still\""
+        let animalRule = allowTravel
+            ? "if there is a bird, butterfly or animal in the picture, describe a natural round-trip path (for example taking off, flying smoothly to a visible destination in the frame, pausing briefly, and returning to its starting perch/pose)"
+            : "people and animals only make small movements in place (never walking, riding or travelling across the picture, which would jump back when the clip repeats)"
         return "This picture becomes a short looping video with a completely still camera. Look carefully at THIS picture and list what in it should move, and how, " +
             "so it looks real. Name only things you can actually see in it, in the order of how much they matter. Moving water, waves, rain, snow, fire, smoke and flames move " +
             "naturally (for water, say how it moves near the shore or edge too), and everything moves slowly, at roughly a quarter of its natural speed; " + sky + "anything that turns or flows " +
-            "(a water wheel, a waterfall, a stream) keeps the same direction the whole time (say which way); people and animals only make small movements in place " +
-            "(never walking, riding or travelling across the picture, which would jump back when the clip repeats). Then say which large things stay still. The form, for a quite different picture " +
+            "(a water wheel, a waterfall, a stream) keeps the same direction the whole time (say which way); \(animalRule). Then say which large things stay still. The form, for a quite different picture " +
             "(a snowy cabin): " + example + ". " +
             "One line, 15–40 words. Reply with ONLY that line."
     }
 
     /// Looks at the picture once (a cheap cloud vision call, a fraction of a cent) and lists what should move in the loop clip. Returns the text and its cost.
-    public static func describeMotion(file: URL, config: Config = .load(), stillClouds: Bool = false) async -> (text: String, cost: Double)? {
+    public static func describeMotion(file: URL, config: Config = .load(), stillClouds: Bool = false, allowTravel: Bool = false) async -> (text: String, cost: Double)? {
         guard let img = loadImage(file, maxPixel: 768) else { return nil }
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary); CGImageDestinationFinalize(dest)
-        let text = motionInstructions(stillClouds: stillClouds)
+        let text = motionInstructions(stillClouds: stillClouds, allowTravel: allowTravel)
         var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!); req.httpMethod = "POST"; req.timeoutInterval = 60
         req.setValue("Bearer \(config.openRouterKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization"); req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let content: [[String: Any]] = [["type": "text", "text": text], ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + (data as Data).base64EncodedString()]]]
@@ -729,7 +739,7 @@ public enum LoopVideo {
         let taskBase = p
         guard let pic = p.picture else { return }
         if let cached = p.motionByPicture[pic] { p.motion = cached; return }
-        guard let r = await describeMotion(file: dir.appendingPathComponent(pic), config: config, stillClouds: p.stillClouds) else { return }
+        guard let r = await describeMotion(file: dir.appendingPathComponent(pic), config: config, stillClouds: p.stillClouds, allowTravel: p.allowTravel) else { return }
         p.motion = r.text; p.motionByPicture[pic] = r.text; p.imagesUSD += r.cost; _ = try? saveMediaResult(p, startedFrom: taskBase, dir: dir)
     }
     public static func clipPrice(sharp: Bool, perSecond768: Double, seconds: Int? = nil) -> Double { ClipOptions(seconds: seconds, sharp: sharp).price(perSecond768: perSecond768) }
@@ -740,7 +750,7 @@ public enum LoopVideo {
         guard let pic = p.picture, let frame = Pipeline.firstFrameJPEG(file: dir.appendingPathComponent(pic), sharp: p.sharpClip) else { throw MVError("Make or add the picture first. The clip starts from it.") }
         let scene = p.scene.trimmingCharacters(in: .whitespacesAndNewlines)
         let options = ClipOptions(seconds: p.clipLength, sharp: p.sharpClip)
-        let brief = await PromptCheck.fix(clipPrompt(scene: scene, motion: p.motion, style: p.style, seconds: options.generatedSeconds(), stillClouds: p.stillClouds), scene: scene, kind: .clip, apiKey: config.openRouterKey)
+        let brief = await PromptCheck.fix(clipPrompt(scene: scene, motion: p.motion, style: p.style, seconds: options.generatedSeconds(), stillClouds: p.stillClouds, allowTravel: p.allowTravel), scene: scene, kind: .clip, apiKey: config.openRouterKey)
         // Anchor both first_frame and last_frame to the same hero picture for a native seamless loop!
         let clip = try await OpenRouterVideo.generate(prompt: brief, firstFrameJPEG: frame, lastFrameJPEG: frame, seconds: options.generatedSeconds(), apiKey: config.openRouterKey,
                                                       resolution: OpenRouterVideo.resolution, exactPrompt: true,

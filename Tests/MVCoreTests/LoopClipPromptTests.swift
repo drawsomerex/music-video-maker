@@ -79,4 +79,24 @@ final class LoopClipPromptTests: XCTestCase {
             XCTAssertTrue(p.contains("nothing entering or leaving the frame"))
         }
     }
+
+    func testAllowTravelDropsHoverInPlaceBanAndKeepsCameraLocked() throws {
+        let p = LoopVideo.clipPrompt(scene: "a bird on a branch beside a birdbath", motion: "the bird flies from the branch to the birdbath and back", seconds: 15, allowTravel: true)
+        XCTAssertFalse(p.contains("hovers, perches, shifts its weight or flaps where it is"))
+        XCTAssertFalse(p.contains("never crosses the picture"))
+        XCTAssertTrue(p.contains("return smoothly to its exact starting position and pose"))
+        XCTAssertTrue(p.contains("never freeze or hover awkwardly in mid-air"))
+        XCTAssertTrue(p.contains("Never pan, never tilt, never zoom, never rotate."))
+
+        let m = LoopVideo.motionInstructions(allowTravel: true)
+        XCTAssertFalse(m.contains("never walking, riding or travelling across the picture"))
+        XCTAssertTrue(m.contains("round-trip path"))
+
+        // Backward-compatible Codable decode defaults allowTravel to false
+        let old = try JSONDecoder().decode(LoopProject.self, from: Data(#"{"id":"old","title":"Old"}"#.utf8))
+        XCTAssertFalse(old.allowTravel)
+        var proj = LoopProject(); proj.allowTravel = true
+        let back = try JSONDecoder().decode(LoopProject.self, from: JSONEncoder().encode(proj))
+        XCTAssertTrue(back.allowTravel)
+    }
 }
