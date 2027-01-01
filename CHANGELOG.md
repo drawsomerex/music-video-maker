@@ -4,6 +4,8 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+
+## [2.0.29] - 2026-12-31
 ### What you can do now
 - **See each picture style before you choose it.** In the styles window, press "Draw sample pictures". It costs about 86 cents once, and only happens if you choose it.
 - **Make your own style** in your own words and see a sample picture of it (about 2 cents).
