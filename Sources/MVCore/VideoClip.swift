@@ -125,6 +125,9 @@ final class VideoClipSource: @unchecked Sendable {
         return pick.map { sharpened($0.img, at: $0.t) }
     }
 
+    /// 0 for a made flow loop: it goes straight round.
+    var blendOverride: Double?
+
     /// How long the chosen part of the clip plays.
     var playSeconds: Double { seconds }
     /// The last picture of the chosen part of the clip (the frame that is held after the clip, where the camera starts moving).
@@ -137,7 +140,7 @@ final class VideoClipSource: @unchecked Sendable {
     /// the last stretch of the clip dissolves into its beginning (an overlap of up to 0.8 s) and playback carries on from there, so there is never a hard cut.
     func looped(at t: Double, sceneLength: Double, blend: Double = 0.8, always: Bool = false) -> (main: CGImage?, over: CGImage?, overAlpha: Double) {
         guard always || sceneLength > seconds + 0.05 else { return (frame(at: t), nil, 0) }
-        let f = min(blend, seconds / 3), period = seconds - f
+        let f = min(blendOverride ?? blend, seconds / 3), period = seconds - f
         let local = max(0, t.isFinite ? t : 0).truncatingRemainder(dividingBy: period)
         if t >= period, local < f {                                 // the seam: the end of the clip dissolves into its beginning
             let x = local / f

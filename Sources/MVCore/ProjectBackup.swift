@@ -13,6 +13,7 @@ public enum ProjectBackup {
         var files = Set(media.flatMap(\.candidates).flatMap { [$0.fullFile, $0.thumbFile, $0.videoFile].compactMap { $0 } })
         for s in media { for c in s.clips + s.retainedClips { files.insert(c.file); files.insert(c.lastFrame) } }
         for file in [plan.source, plan.subjectPicture, plan.castSheet].compactMap({ $0 }) { files.insert(file) }
+        for file in files.filter({ $0.hasSuffix(".mp4") || $0.hasSuffix(".mov") }) { files.formUnion(flowFiles(file, work: work)) }
         if !plan.audioFile.isEmpty { files.insert(plan.audioFile) }
         for job in Pipeline.pendingClipJobs(work: work) {
             let stamp = LoopVideo.stableSeed(job.job)
@@ -36,8 +37,15 @@ public enum ProjectBackup {
         var files = Set(loop.pictures + loop.clips + loop.flights + loop.openings.values.map(\.file) + loop.tracks.map(\.file))
         for job in LoopVideo.pendingLoopJobs(work) { let file = LoopVideo.clipFile(job: job.id); if FileManager.default.fileExists(atPath: work.appendingPathComponent(file).path) { files.insert(file) } }
         if FileManager.default.fileExists(atPath: work.appendingPathComponent("pending_loop_jobs.json").path) { files.insert("pending_loop_jobs.json") }
+        for clip in loop.clips { files.formUnion(flowFiles(clip, work: work)) }
         for name in [loop.songFile, loop.source ?? "", loop.subject ?? "", loop.castSheet ?? ""] where !name.isEmpty { files.insert(name) }
         return try write(kind: "loop", files: files, work: work) { folder in try LoopVideo.saveChecked(loop, folder) }
+    }
+
+    /// The made smooth loops of a clip (beside it), so a restored version plays the same.
+    private static func flowFiles(_ clip: String, work: URL) -> [String] {
+        let folder = (clip as NSString).deletingLastPathComponent
+        return FlowLoop.files(of: work.appendingPathComponent(clip)).map { folder.isEmpty ? $0.lastPathComponent : folder + "/" + $0.lastPathComponent }
     }
 
     private static func write(kind: String, files: Set<String>, work: URL, save: (URL) throws -> Void) throws -> URL {

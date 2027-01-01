@@ -4,6 +4,17 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 `./release.sh` turns that section into the GitHub release notes (shown to users in the in-app "Update available" dialog) and stamps it with the version and date.
 
 ## [Unreleased]
+### What you can do now
+- **Just type. The app switches things on from your words.** No more tick boxes for falling snow, glitter or rays of sun. A short line tells you what was switched on and why, with "Turn off". It affects only clips you make from then on, and nothing is ordered for you.
+- **Smooth water, fire, smoke, rain and mist, by itself and free.** When your words mention them, the app makes a loop where the movement keeps going instead of slowing, stopping or jumping where it starts over. This works on clips you already have too, and the original clip is kept. "Turn off" puts it back.
+- **"Ready", or a warning in plain words.** Before you make a clip, one line says if something you typed will not work, and why. The app then works around it. Your words are never changed. For example, something that travels away cannot loop, so the clip is made as "Plays once", with a button to keep it looping.
+- If an animal is found moving in the clip, the smoothing stays off, so you never see two of it.
+
+### What is fixed
+- **Less stutter.** Videos made from clips are now made at the clip's own speed (24 pictures a second), so pictures are no longer shown twice.
+- **Fewer jumps where a clip starts over.** The app now joins the end straight to the start only when they really match.
+- The instructions sent with a looping clip are now written the way the video maker's maker recommends. This has not yet been tried with the video maker.
+- A small flicker in the movement that is inside some clips themselves cannot be removed.
 
 ## [2.0.28] - 2026-12-31
 ### What you can do now

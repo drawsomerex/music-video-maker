@@ -9,7 +9,9 @@ public struct ClipOptions: Codable, Equatable, Sendable {
     public var once: Bool? = nil, onceText: String? = nil
     public var motion: String? = nil            // loops under a music-video picture: "What moves" (optional)
     public var flyTo: String? = nil             // only in paid orders placed by older versions: such a clip is kept whole
-    public var effects: [ClipEffect]? = nil     // falling snow, glitter, rays of sun (loops only)
+    public var effects: [ClipEffect]? = nil     // falling snow, glitter, rays of sun (loops only), ticked in an older version
+    public var effectsOff: [ClipEffect]? = nil  // effects you turned off although the words ask for them
+    public var keepKind: Bool? = nil            // keep "Loops" or "Plays once" as picked, whatever the words suggest
     public init(seconds: Int? = nil, sharp: Bool = false) { self.seconds = seconds; self.sharp = sharp }
     /// TBC Mischief 2 makes clips at 768p only. (`sharp` is kept so older projects still open; it changes nothing.)
     public var resolution: String { OpenRouterVideo.resolution }

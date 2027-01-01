@@ -70,6 +70,52 @@ extension AppModel {
         else { updateCandidate(section: section) { $0.videoRepeat = on } }
     }
 
+    /// "Turn off" and "Turn on" on a music video's flow smoothing line.
+    func setSectionFlow(section: Int, off: Bool) {
+        guard sectionRef(section) != nil else { return }
+        checkpoint(off ? "Turn off smoothing" : "Turn on smoothing")
+        edit(section) { sec in TimelineEditor.editMedia(&sec) { $0.flowOff = off ? true : nil; if off { $0.smoothFlow = false } } }
+        if !off { autoSectionFlow(section: section) }
+    }
+
+    /// Switches a repeating clip's flow smoothing by the picture's words (free, made on this Mac). It stays off when a moving animal is found.
+    func autoSectionFlow(section: Int) {
+        guard !smoothing, let w = workDir, let s = sectionRef(section) else { return }
+        let clip = s.useClips ? s.clips.first : nil
+        let own = s.useClips ? nil : s.selectedCandidate
+        let repeats = s.useClips ? s.repeatClips && s.clips.count == 1 && clip?.once != true : own?.videoRepeat == true
+        guard repeats, let file = clip?.file ?? own?.videoFile else { return }
+        let want = s.flowOff != true && LoopVideo.wantedWord(ClipOptions.words(prompt: s.prompt, motion: s.clipOptions.motion)) != nil
+        if !want { if s.smoothFlow == true { edit(section) { sec in TimelineEditor.editMedia(&sec) { $0.smoothFlow = false } } }; return }
+        guard s.smoothFlow != true, s.flowRefused != true else { return }
+        let url = w.appendingPathComponent(file), start = clip?.trimStart ?? own?.videoStart ?? 0, end = clip?.trimEnd ?? own?.videoEnd
+        smoothing = true
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) { () -> (on: Bool, refused: Bool) in
+                var t = ClipTrim(start: start, end: end); t.chosen = true
+                if LoopVideo.flowWouldGhost(url, trim: t) { return (false, true) }
+                return (FlowLoop.file(for: url, within: (start, end)) != nil, false)
+            }.value
+            guard let self else { return }
+            self.smoothing = false
+            // a clip too short for it is left as it was
+            guard self.workDir == w, result.on || result.refused, self.sectionRef(section)?.flowOff != true else { return }
+            self.edit(section) { sec in TimelineEditor.editMedia(&sec) { $0.smoothFlow = result.on; $0.flowRefused = result.refused ? true : nil } }
+        }
+    }
+
+    /// Clips you already have follow their words too, when the project is opened.
+    func autoFlowAll() {
+        guard let id = plan?.projectID, let count = plan?.sections.count else { return }
+        Task { [weak self] in
+            for i in -1..<count {
+                while self?.smoothing == true { try? await Task.sleep(nanoseconds: 300_000_000) }
+                guard let self, self.plan?.projectID == id else { return }
+                self.autoSectionFlow(section: i)
+            }
+        }
+    }
+
     func setClipMode(section: Int, use: Bool) { checkpoint("Change motion"); edit(section) { $0.mediaParts = nil; $0.playbackOffset = 0; $0.useClips = use && !$0.clips.isEmpty } }
 
     func deleteClips(section: Int) {
@@ -85,7 +131,8 @@ extension AppModel {
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
         guard !Pipeline.pendingClipJobs(work: w).contains(where: { $0.section == section }) else { notice = "A paid clip for this picture is pending. Choose Recover paid clips before ordering another."; return }
         guard sec.selectedCandidate?.fullFile != nil else { errorMessage = "Make or add this picture first. The clip starts from it."; return }
-        if sec.clipOptions.once == true, let problem = OpenRouterVideo.onceProblem(sec.clipOptions.onceText ?? "") { errorMessage = problem; return }
+        let planned = sec.clipOptions.plan(prompt: sec.prompt)
+        if planned.once, let problem = OpenRouterVideo.onceProblem(planned.words) { errorMessage = problem; return }
         guard let secs = clipSeconds(section: section) else { return }
         config = Config.load()
         let spentBefore = plan?.totalVideoCostUSD ?? 0
@@ -113,11 +160,11 @@ extension AppModel {
             openRouterCredits = rem
             if rem < price { throw MVError("This needs about \(OpenRouter.formatUSD(price)) of OpenRouter credit but only \(OpenRouter.formatCredits(rem)) is left. Add credit and try again.") }
         }
-        let options = sec0.clipOptions, once = options.once == true
-        let effects = once ? [] : options.effects ?? []
-        // "Plays once": your words exactly. "Loops": the short loop instructions.
-        let prompt = once ? options.onceText ?? ""
-            : ClipEffect.add(to: LoopVideo.clipPrompt(scene: "", motion: options.motion ?? "", seconds: job.seconds, effects: effects), effects)
+        let options = sec0.clipOptions, planned = options.plan(prompt: sec0.prompt), once = planned.once
+        let effects = once ? [] : options.activeEffects(prompt: sec0.prompt)
+        // "Plays once": your words exactly. "Loops": the loop instructions with your words inside, exactly.
+        let prompt = planned.once ? planned.words
+            : LoopVideo.clipPrompt(scene: "", motion: planned.words, seconds: job.seconds, effects: effects, flow: ClipOptions.words(prompt: sec0.prompt, motion: options.motion))
         guard let firstFrame = sec0.selectedCandidate?.fullFile else { return }
         checkpoint("Make video clip")
         while true {
@@ -138,7 +185,10 @@ extension AppModel {
             if workDir == w && plan?.projectID == before.projectID { try Pipeline.acknowledgeClip(clip.jobID ?? "", work: w) }          // edits you made while it was being made are kept
             refreshOpenRouterCredits(silent: true)
             try Task.checkCancellation()
-            func accept() { edit(section) { $0.repeatClips = !once; $0.clips = [clip]; $0.useClips = true; $0.mediaParts = nil; $0.playbackOffset = 0 } }
+            func accept() {
+                edit(section) { $0.repeatClips = !once; $0.clips = [clip]; $0.useClips = true; $0.mediaParts = nil; $0.playbackOffset = 0; $0.smoothFlow = nil; $0.flowRefused = nil }
+                if !once { autoSectionFlow(section: section) }
+            }
             if clipJob?.noWait == true { accept(); return }
             // watch it, then decide
             clipJob?.waiting = true; clipJob?.phase = ""
@@ -179,7 +229,7 @@ extension AppModel {
         if p.intro.selectedCandidate?.fullFile != nil, p.intro.selectedCandidate?.videoFile == nil, p.intro.clips.isEmpty, p.introDuration > 0 { out.append(-1) }
         for (i, s) in p.sections.enumerated() where s.selectedCandidate?.fullFile != nil && s.selectedCandidate?.videoFile == nil && s.clips.isEmpty && s.duration > 0 { out.append(i) }
         // a picture set to "Plays once" with nothing typed (or too much) is left out
-        return out.filter { i in let o = (i < 0 ? p.intro : p.sections[i]).clipOptions; return o.once != true || OpenRouterVideo.onceProblem(o.onceText ?? "") == nil }
+        return out.filter { i in let o = (i < 0 ? p.intro : p.sections[i]).clipOptions; let plan = o.plan(prompt: (i < 0 ? p.intro : p.sections[i]).prompt); return !plan.once || OpenRouterVideo.onceProblem(plan.words) == nil }
     }
     var allClipsPriceUSD: Double { clipTargets.reduce(0) { $0 + clipPriceUSD([clipSeconds(section: $1)].compactMap { $0 }) } }
 

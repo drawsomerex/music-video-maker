@@ -387,14 +387,15 @@ extension AppModel {
         guard hasOpenRouterKey else { showOpenRouterKeySheet = true; return }
         config = Config.load()
         let cfg = config, price = loopClipPrice
-        let once = loopProject?.clipPlaysOnce == true
+        guard let plan = loopProject?.clipPlan else { return }
+        let once = plan.once, said = plan.words        // your words, exactly
         runLoop(once ? "Making your clip…" : "Making the loop clip…", estimate: 240) { [weak self] p, d in
             if let rem = try? await OpenRouter.fetchCredits(apiKey: cfg.openRouterKey).remaining, rem < price {
                 throw MVError("The clip costs about \(OpenRouter.formatUSD(price)) but your OpenRouter credit is \(OpenRouter.formatCredits(rem)). Add credit and try again.")
             }
             var q = p
-            if once { try await LoopVideo.makeOnceClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } } }
-            else { try await LoopVideo.makeClip(&q, dir: d, config: cfg) { ph in Task { @MainActor in self?.loopJob?.phase = ph } } }
+            if once { try await LoopVideo.makeOnceClip(&q, dir: d, config: cfg, onPhase: { ph in Task { @MainActor in self?.loopJob?.phase = ph } }, words: said) }
+            else { try await LoopVideo.makeClip(&q, dir: d, config: cfg, onPhase: { ph in Task { @MainActor in self?.loopJob?.phase = ph } }, words: said) }
             if let c = q.clip { await MainActor.run { self?.loopJob?.phase = "Making the preview…" }; try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trim, sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d)) }
             return q
         }
@@ -441,6 +442,21 @@ extension AppModel {
             try await LoopVideo.makePreview(clip: d.appendingPathComponent(clip), output: d.appendingPathComponent("preview-" + (clip as NSString).deletingPathExtension + ".mp4"), trim: p.trims[clip] ?? ClipTrim(), opening: LoopVideo.opening(p, clip: clip, dir: d)); return p
         }
     }
+    /// "Turn off" and "Turn on" on the flow smoothing's line. The preview is made again.
+    func loopSetFlow(_ on: Bool) { loopFlow(on ? "Smoothing the flow on this Mac…" : "Making the loop preview…") { q, c, d in LoopVideo.setFlowOff(&q, clip: c, dir: d, off: !on) } }
+    /// The scene's words changed: the smoothing follows them.
+    func loopAutoFlow() { loopFlow("Smoothing the flow on this Mac…") { q, c, d in LoopVideo.autoFlow(&q, clip: c, dir: d) } }
+    private func loopFlow(_ title: String, _ change: @escaping @Sendable (inout LoopProject, String, URL) -> Void) {
+        guard let c = loopProject?.clip else { return }
+        runLoop(title) { p, d in
+            let q = await Task.detached(priority: .userInitiated) { var q = p; change(&q, c, d); return q }.value
+            LoopVideo.save(q, d)
+            if q.trims[c]?.flow != p.trims[c]?.flow {
+                try await LoopVideo.makePreview(clip: d.appendingPathComponent(c), output: d.appendingPathComponent("preview-" + (c as NSString).deletingPathExtension + ".mp4"), trim: q.trims[c] ?? ClipTrim(), sharpen: q.sharpenClips, opening: LoopVideo.opening(q, clip: c, dir: d))
+            }
+            return q
+        }
+    }
     /// The part of the clip in use that loops. The preview is made again a moment after you stop moving the markers.
     /// Searches the clip again for its best loop (the markers are moved there).
     func loopFindBestLoop() {
@@ -451,7 +467,7 @@ extension AppModel {
     }
     func loopSetTrim(start: Double, end: Double?) {
         guard let c = loopProject?.clip else { return }
-        editLoop { let o = $0.trims[c]; $0.trims[c] = ClipTrim(start: start, end: end, blend: o?.blend, clean: o?.clean, hardCut: o?.hardCut) }     // the ghost check is made again below
+        editLoop { let o = $0.trims[c]; $0.trims[c] = ClipTrim(start: start, end: end, blend: o?.blend, clean: o?.clean, hardCut: o?.hardCut); $0.trims[c]?.chosen = true; $0.trims[c]?.flow = o?.flow; $0.trims[c]?.flowWord = o?.flowWord; $0.trims[c]?.flowOff = o?.flowOff }     // the ghost check is made again below
         loopRefreshSoon(c)
     }
     /// How long the end dissolves into the start: `seconds` (nil = the app's usual), or a hard cut (no dissolve). The ghost check is made again.

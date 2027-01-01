@@ -5,13 +5,11 @@ import XCTest
 final class ClipEffectTests: XCTestCase {
     func testTickedEffectsAreAskedForAndOthersAreNot() {
         let plain = LoopVideo.clipPrompt(scene: "a meadow", motion: "grass swaying")
-        XCTAssertEqual(ClipEffect.add(to: plain, []), plain)
-        let rays = ClipEffect.add(to: LoopVideo.clipPrompt(scene: "a meadow", effects: [.sunRays]), [.sunRays])
-        XCTAssertTrue(rays.contains("Apart from the rays of sun, the light and colours stay"))
-        XCTAssertTrue(rays.contains("slowly and gently brighten and dim"))
-        XCTAssertFalse(rays.contains("glitter")); XCTAssertFalse(rays.contains("Snow is falling"))
-        let snow = ClipEffect.add(to: LoopVideo.clipPrompt(scene: "a meadow", effects: [.snow]), [.snow])
-        XCTAssertTrue(snow.contains("Snow is falling from the very first frame"))
+        XCTAssertFalse(plain.contains("Snow falls")); XCTAssertTrue(plain.contains("The light and colours stay unchanged."))
+        let rays = LoopVideo.clipPrompt(scene: "a meadow", effects: [.sunRays])
+        XCTAssertTrue(rays.contains("slowly and gently brightening and dimming"))
+        XCTAssertFalse(rays.contains("light and colours stay unchanged")); XCTAssertFalse(rays.contains("glitter")); XCTAssertFalse(rays.contains("Snow falls"))
+        XCTAssertTrue(LoopVideo.clipPrompt(scene: "a meadow", effects: [.snow]).contains("Snow falls softly and steadily"))
     }
 
     func testAChangedTickAsksForANewClip() throws {

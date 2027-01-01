@@ -172,6 +172,9 @@ public struct PhotoSection: Codable, Identifiable {
     public var note: String? = nil
     public var clips: [SectionClip] = []     // generated video clips for this section
     public var repeatClips: Bool = false     // a single clip repeats (with a crossfade) instead of holding its last frame and moving the camera
+    public var smoothFlow: Bool? = nil       // the flow smoothing is on for the repeating clip (switched on by the words)
+    public var flowOff: Bool? = nil          // you turned it off
+    public var flowRefused: Bool? = nil      // a moving animal was found, so it stays off
     public var useClips: Bool = false        // false = Ken Burns on the picture (the default); true = play the clips, then freeze and Ken Burns for the rest
     /// Source elapsed time at this section's start. Splits/Shorts preserve movie phase without duplicating or trimming originals.
     public var playbackOffset: Double = 0
@@ -186,7 +189,7 @@ public struct PhotoSection: Codable, Identifiable {
     /// Whether this picture's idea shows what the picture to base it on shows (the same place, building or subject), and the idea that was decided for.
     /// A picture whose idea is about something else is drawn from its own words, not forced to look like that photo.
     public var usesSource: Bool? = nil, usesSourceFor: String? = nil
-    enum CodingKeys: String, CodingKey { case id, start, end, lineIDs, queries, candidates, selected, seed, prompt, repeatOf, note, promptManual, logicNote, clips, useClips, repeatClips, focal, usesSource, usesSourceFor, playbackOffset, mediaParts, retainedClips, clipOptions }
+    enum CodingKeys: String, CodingKey { case id, start, end, lineIDs, queries, candidates, selected, seed, prompt, repeatOf, note, promptManual, logicNote, clips, useClips, repeatClips, smoothFlow, flowRefused, flowOff, focal, usesSource, usesSourceFor, playbackOffset, mediaParts, retainedClips, clipOptions }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int.self, forKey: .id); start = try c.decode(Double.self, forKey: .start); end = try c.decode(Double.self, forKey: .end)
@@ -203,6 +206,8 @@ public struct PhotoSection: Codable, Identifiable {
         clips = try c.decodeIfPresent([SectionClip].self, forKey: .clips) ?? []
         useClips = try c.decodeIfPresent(Bool.self, forKey: .useClips) ?? false
         repeatClips = try c.decodeIfPresent(Bool.self, forKey: .repeatClips) ?? false
+        smoothFlow = try c.decodeIfPresent(Bool.self, forKey: .smoothFlow); flowRefused = try c.decodeIfPresent(Bool.self, forKey: .flowRefused)
+        flowOff = try c.decodeIfPresent(Bool.self, forKey: .flowOff)
         playbackOffset = try c.decodeIfPresent(Double.self, forKey: .playbackOffset) ?? 0
         mediaParts = try c.decodeIfPresent([PhotoSection].self, forKey: .mediaParts)
         retainedClips = try c.decodeIfPresent([SectionClip].self, forKey: .retainedClips) ?? []

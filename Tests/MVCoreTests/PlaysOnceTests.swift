@@ -131,10 +131,11 @@ final class PlaysOnceTests: XCTestCase {
         p.sceneChange = .time; p.sceneMinutes = 1; p.hours = 0.1
         let plan = try XCTUnwrap(LoopVideo.plan(p))
         let titled = LoopVideo.SceneTimeline(p, plan: plan, dir: dir, W: 320, H: 180, title: "A title")
-        let start = Int(LoopVideo.titleScreenEnd * 30)
+        XCTAssertEqual(titled.fps, 24, "the clip's own rate")
+        let start = Int(LoopVideo.titleScreenEnd * 24)
         XCTAssertEqual(titled.flights, [0: start], "only the first time the scene appears")
-        XCTAssertEqual(titled.phase(start + 270, 0), 0)
-        XCTAssertEqual(LoopVideo.SceneTimeline(p, plan: plan, dir: dir, W: 320, H: 180, title: nil).flights, [0: 45])
+        XCTAssertEqual(titled.phase(start + 216, 0), 0)
+        XCTAssertEqual(LoopVideo.SceneTimeline(p, plan: plan, dir: dir, W: 320, H: 180, title: nil).flights, [0: 36])
     }
 
     func testTheHeldPictureIsTheTrueLastOne() async throws {

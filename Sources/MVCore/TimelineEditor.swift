@@ -107,6 +107,7 @@ public enum TimelineEditor {
                 else { var incoming = c; if target.candidates.contains(where: { $0.id == incoming.id }) { incoming.id += ":" + UUID().uuidString }; target.candidates.append(incoming); target.selected = target.candidates.count - 1 }
             } else { target.selected = -1 }
             target.clips = media.clips; target.useClips = media.useClips; target.repeatClips = media.repeatClips
+            target.smoothFlow = media.smoothFlow; target.flowRefused = media.flowRefused; target.flowOff = media.flowOff
             target.playbackOffset = media.playbackOffset
             target.mediaParts = media.mediaParts?.map { shifted($0, by: target.start - media.start) }
             target.retainedClips = uniqueClips(target.retainedClips + a.retainedClips + a.clips + b.retainedClips + b.clips)

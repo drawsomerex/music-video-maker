@@ -6,12 +6,12 @@ final class LoopClipPromptTests: XCTestCase {
     private func count(_ needle: String, in text: String) -> Int { text.components(separatedBy: needle).count - 1 }
 
     func testTheInstructionsStayShortAndKeepTheCameraStill() {
-        let long = String(repeating: "grass swaying gently in the wind, ", count: 60)
+        let long = String(repeating: "grass swaying gently in the wind, ", count: 15)
         for stillClouds in [false, true] {
-            let p = ClipEffect.add(to: LoopVideo.clipPrompt(scene: "a prairie", motion: long, stillClouds: stillClouds, effects: ClipEffect.allCases), ClipEffect.allCases)
+            let p = LoopVideo.clipPrompt(scene: "a prairie", motion: long, stillClouds: stillClouds, effects: ClipEffect.allCases)
             XCTAssertLessThanOrEqual(OpenRouterVideo.promptLength(p), OpenRouterVideo.promptLimit)
-            XCTAssertTrue(p.contains("Static locked camera"))
-            XCTAssertTrue(p.contains("nothing new comes into view"))
+            XCTAssertTrue(p.contains("Static Shot. The camera position and lens remain still."))
+            XCTAssertTrue(p.contains(long.trimmingCharacters(in: .whitespaces)), "your words, exactly")
             XCTAssertEqual(p.contains("The sky and clouds are completely still."), stillClouds)
         }
     }
@@ -47,8 +47,8 @@ final class LoopClipPromptTests: XCTestCase {
         for p in [calm, blank] {
             let words = p.lowercased()
             for w in ["bird", "buffalo", "butterfly", "animal", "people"] { XCTAssertFalse(words.contains(w), w) }
-            XCTAssertTrue(p.contains("nothing new comes into view"))
-            XCTAssertTrue(p.contains("ends exactly as it began"))
+            XCTAssertTrue(p.contains("stays in view, in the same number and place"))
+            XCTAssertTrue(p.contains("the last frame matches Picture 1"))
             XCTAssertFalse(p.contains("stays where it is"), "a described there-and-back trip must be possible")
         }
     }

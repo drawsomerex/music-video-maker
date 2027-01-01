@@ -5,7 +5,11 @@ import MVCore
 struct ClipKindControls: View {
     @Binding var playsOnce: Bool
     @Binding var text: String
-    @Binding var effects: [ClipEffect]
+    var words = ""                       // the scene's words: they switch the added effects on
+    let effects: [ClipEffect]             // ticked in an older version
+    @Binding var off: [ClipEffect]        // turned off by you
+    let plan: ClipPlan                    // the clip that will be made, and anything that will not work as typed
+    @Binding var keep: Bool               // keep the kind of clip picked here
     var motion: Binding<String>? = nil          // "What moves", where the screen has no other box for it (music videos)
     let busy: Bool
 
@@ -34,14 +38,17 @@ struct ClipKindControls: View {
                     TextField("e.g. grass swaying, the flag stirring", text: motion, axis: .vertical).lineLimit(1...4).textFieldStyle(.roundedBorder).disabled(busy)
                         .help("Goes into the clip's instructions word for word. Left empty, what would naturally stir moves gently.")
                 }
-                Text("Also add:").font(.callout.weight(.semibold))
-                ForEach(ClipEffect.allCases) { e in
-                    Toggle(e.label, isOn: Binding(get: { effects.contains(e) },
-                                                  set: { v in effects = ClipEffect.allCases.filter { $0 == e ? v : effects.contains($0) } }))
-                        .toggleStyle(.checkbox).disabled(busy)
-                        .help("Goes into the next clip you make. A clip you already have does not change.")
+                // falling snow, glitter and rays of sun are switched on by your words
+                let asked = WordTriggers.effects(in: words)
+                let active = ClipEffect.active(words: words, ticked: effects, off: off)
+                ForEach(ClipEffect.allCases.filter { e in active.contains(e) || (off.contains(e) && (effects.contains(e) || asked.contains { $0.effect == e })) }) { e in
+                    AutoLine(name: e.label, on: active.contains(e), word: asked.first { $0.effect == e }?.word, next: true, busy: busy,
+                             help: "Goes into the next clip you make. A clip you already have does not change, and nothing is ordered for you.") { on in
+                        off = ClipEffect.allCases.filter { $0 == e ? !on : off.contains($0) }
+                    }
                 }
             }
+            ClipCheckLine(plan: plan, keep: $keep, busy: busy)
         }
     }
 }

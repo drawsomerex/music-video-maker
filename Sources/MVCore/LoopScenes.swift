@@ -147,32 +147,41 @@ extension LoopVideo {
         let starts: [(frame: Int, painter: Int)]     // scene k shows from starts[k].frame until the next one
         let periods: [Int]                           // each painter's loop, in frames
         let fade: Int                                // half the cross-fade, in frames
+        let fps: Int                                 // 24 when every generated or own clip is 24 or 25 fps
         let flights: [Int: Int]                      // scene → the frame its one-time flight starts (only the first time a clip appears)
         init(_ p: LoopProject, plan: LoopAudio.Plan, dir: URL, W: Int, H: Int, title: String?) {
             let scenes = LoopVideo.sceneStarts(p, plan: plan)
             var names: [String] = [], ps: [LoopPainter] = []
-            var st: [(Int, Int)] = []
+            var st: [(Double, Int)] = []
             for s in scenes {
                 if !names.contains(s.clip) {
                     names.append(s.clip)
                     ps.append(LoopPainter(clip: dir.appendingPathComponent(s.clip), W: W, H: H, title: ps.isEmpty ? title : nil, trim: p.trims[s.clip] ?? ClipTrim(), sharpen: p.sharpenClips, opening: LoopVideo.opening(p, clip: s.clip, dir: dir)))
                 }
-                st.append((Int((s.t * Double(LoopVideo.fps)).rounded()), names.firstIndex(of: s.clip)!))
+                st.append((s.t, names.firstIndex(of: s.clip)!))
             }
-            painters = ps; starts = st
-            periods = ps.map { max(LoopVideo.fps, Int(($0.period * Double(LoopVideo.fps)).rounded())) }
-            let half = Int(LoopVideo.sceneFade * Double(LoopVideo.fps) / 2)
+            // stills and camera moves are made on this Mac and do not decide the rate; a clip that plays once counts by what plays
+            let fps = FrameRate.of(names.compactMap { n in
+                if let o = LoopVideo.opening(p, clip: n, dir: dir) { return o.file }
+                return LoopVideo.isCameraClip(p, n) ? nil : dir.appendingPathComponent(n)
+            })
+            self.fps = fps
+            ps.forEach { $0.fps = fps }
+            let starts = st.map { (frame: Int(($0.0 * Double(fps)).rounded()), painter: $0.1) }
+            painters = ps; self.starts = starts
+            periods = ps.map { max(fps, Int(($0.period * Double(fps)).rounded())) }
+            let half = Int(LoopVideo.sceneFade * Double(fps) / 2)
             fade = half
             var fl: [Int: Int] = [:], seen = Set<Int>()
-            for (k, s) in st.enumerated() where seen.insert(s.1).inserted && ps[s.1].opening != nil {
+            for (k, s) in starts.enumerated() where seen.insert(s.painter).inserted && ps[s.painter].opening != nil {
                 // after the title screen (or the fade from black), and in a later scene after its cross-fade
-                fl[k] = k == 0 ? Int(((title != nil ? LoopVideo.titleScreenEnd : 1.5) * Double(LoopVideo.fps)).rounded()) : s.0 + half
+                fl[k] = k == 0 ? Int(((title != nil ? LoopVideo.titleScreenEnd : 1.5) * Double(fps)).rounded()) : s.frame + half
             }
             flights = fl
         }
         /// The frames drawn one by one for each flight (with its short handover into the resting loop).
         var openingRanges: [(Int, Int)] {
-            flights.map { k, at in (k == 0 ? 0 : starts[k].frame - fade, at + painters[starts[k].painter].openingFrames + Int(ceil(LoopPainter.handover * Double(LoopVideo.fps))) + 1) }
+            flights.map { k, at in (k == 0 ? 0 : starts[k].frame - fade, at + painters[starts[k].painter].openingFrames + Int(ceil(LoopPainter.handover * Double(fps))) + 1) }
         }
         /// The scene showing at frame `f`.
         func scene(_ f: Int) -> Int { var k = 0; while k + 1 < starts.count && starts[k + 1].frame <= f { k += 1 }; return k }
@@ -187,7 +196,7 @@ extension LoopVideo {
         /// Draws frame `f` (the overlays come from the first painter).
         func draw(_ f: Int, ctx: CGContext, titleTime: Double?, fadeToBlack: Double, fadeFromBlack: Double, cards: [(text: String, t: Double)]) {
             let k = scene(f)
-            func t(_ k: Int) -> Double { Double(phase(f, k)) / Double(LoopVideo.fps) }
+            func t(_ k: Int) -> Double { Double(phase(f, k)) / Double(fps) }
             var from = k, into: Int? = nil, alpha = 0.0
             if k + 1 < starts.count, f >= starts[k + 1].frame - fade { into = k + 1 }
             else if k > 0, f < starts[k].frame + fade { from = k - 1; into = k }
@@ -196,8 +205,8 @@ extension LoopVideo {
                 let painter = painters[starts[k].painter]
                 guard let at = flights[k] else { painter.drawLoop(t(k), ctx: ctx); return }
                 let landed = at + painter.openingFrames
-                if f < landed { painter.drawOpening(Double(f - at) / Double(LoopVideo.fps), ctx: ctx) }
-                else { painter.drawLoop(t(k), ctx: ctx); painter.drawHandover(Double(f - landed) / Double(LoopVideo.fps), ctx: ctx) }
+                if f < landed { painter.drawOpening(Double(f - at) / Double(fps), ctx: ctx) }
+                else { painter.drawLoop(t(k), ctx: ctx); painter.drawHandover(Double(f - landed) / Double(fps), ctx: ctx) }
             }
             picture(from)
             if let i = into, alpha > 0 {

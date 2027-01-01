@@ -58,6 +58,60 @@ struct SharpenClipsRow: View {
     }
 }
 
+/// One plain line saying what your words switched on, and why, with a way to turn it off and back on (the same in both designs).
+struct AutoLine: View {
+    let name: String
+    let on: Bool
+    var word: String? = nil             // the word in your text that asked for it
+    var reason: String? = nil           // why it is off, when you did not turn it off
+    var next = false                    // it changes only a clip made from now on
+    var busy = false
+    var help = ""
+    let set: (Bool) -> Void
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(text).font(.callout).foregroundStyle(reason == nil ? Color.secondary : Color.orange).fixedSize(horizontal: false, vertical: true)
+            if reason == nil { Button(on ? "Turn off" : "Turn on") { set(!on) }.buttonStyle(.link).disabled(busy) }
+        }.help(help)
+    }
+    var text: String {
+        if let reason { return "\(name): off, \(reason)" }
+        if !on { return "\(name): off (you turned it off)" }
+        let why = word.map { "your words mention “\($0)”" } ?? "you chose it earlier"
+        return "\(name): on\(next ? " for the next clip" : "") (\(why))"
+    }
+}
+
+/// The flow smoothing's line.
+struct FlowLine: View {
+    let on: Bool
+    let word: String?
+    var off = false, refused = false, short = false, busy = false
+    let set: (Bool) -> Void
+    var body: some View {
+        if word != nil {
+            AutoLine(name: "Flowing water smoothing", on: on && !off, word: word,
+                     reason: off ? nil : refused ? "because an animal or something like it moves in this clip and would show twice." : short ? "because this clip is too short for it." : nil,
+                     busy: busy, help: Self.how, set: set)
+        }
+    }
+    static let how = "Where the clip repeats, the movement keeps going instead of slowing, stopping or jumping: the steady part of the clip is kept and its last moments are laid gently over its first. Made on this Mac from the clip you already have, free, and the original clip is kept. It is switched on when your words mention water, fire, smoke, rain, fog or mist."
+}
+
+/// "Ready", or what will not work and why. The app works around it without touching your words; the button keeps your own kind of clip.
+struct ClipCheckLine: View {
+    let plan: ClipPlan
+    @Binding var keep: Bool
+    var busy = false
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Label(plan.note ?? "Ready", systemImage: plan.note == nil ? "checkmark.circle" : "exclamationmark.circle")
+                .font(.callout).foregroundStyle(plan.note == nil ? Color.green : Color.orange).fixedSize(horizontal: false, vertical: true)
+            if let button = plan.button { Button(button) { keep.toggle() }.disabled(busy) }
+        }
+    }
+}
+
 /// Developer aid: `MV_UPSCALE_DEMO=1` shows both sharpening controls over the window and starts the download after two seconds, so the
 /// progress can be watched without clicking anywhere (use with `MV_UPSCALE_SIM=slow|fail|old` to pretend the models are missing).
 struct UpscaleDemoPanel: View {

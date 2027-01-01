@@ -29,6 +29,10 @@ struct GhostPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if LoopVideo.flowEligible(p, clip: clip) {
+                FlowLine(on: trim.flow == true, word: trim.flowWord, off: trim.flowOff == true, refused: trim.flowRefused == true, short: trim.flowShort == true, busy: working) { model.loopSetFlow($0) }
+            }
+            if trim.flow != true {                       // the blend fixes are for the ordinary join
             note
             DisclosureGroup(isExpanded: $showFix) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -57,6 +61,11 @@ struct GhostPanel: View {
                     }
                 }.padding(.top, 6)
             } label: { Label("Fix the join (blend length, cut out bad seconds, play the join)", systemImage: "wand.and.rays").font(.callout.weight(.semibold)) }
+            }
+        }
+        .task(id: LoopVideo.flowWords(p, clip: clip)) {               // the words changed: the smoothing follows them
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if !Task.isCancelled, LoopVideo.flowEligible(p, clip: clip), (LoopVideo.wantedWord(LoopVideo.flowWords(p, clip: clip)) != trim.flowWord) { model.loopAutoFlow() }
         }
         .onChange(of: left >= LoopGhost.noticeable) { _, bad in if bad { showFix = true } }
         .onAppear { if left >= LoopGhost.noticeable { showFix = true } }

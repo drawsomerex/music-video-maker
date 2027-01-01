@@ -431,24 +431,24 @@ struct LoopView: View {
                 }.disabled(working)
                     .help("Choose how much motion to loop. You pay for the whole clip. Clips are made at 768p; the long video is 1080p or 4K.")
                 SharpenClipsRow(isOn: bind(\.sharpenClips), disabled: working)
-                ClipKindControls(playsOnce: bind(\.clipPlaysOnce), text: bind(\.onceText), effects: bind(\.effects), busy: working)
-                if !p.clipPlaysOnce { Text(ClipOptions.durationExplanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                ClipKindControls(playsOnce: bind(\.clipPlaysOnce), text: bind(\.onceText), words: p.sceneWords, effects: p.effects, off: bind(\.effectsOff), plan: p.clipPlan, keep: bind(\.keepClipKind), busy: working)
+                if !p.clipPlan.once { Text(ClipOptions.durationExplanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 if LoopVideo.clipIsOutOfDate(p) {
                     Label("The clip you have was made with different settings. Make a new one to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
                 if let f = p.flightDraft { waitingClip(f) }
-                ClipFirstFrameView(file: model.loopFile(p.picture), isLoop: !p.clipPlaysOnce)
+                ClipFirstFrameView(file: model.loopFile(p.picture), isLoop: !p.clipPlan.once)
                 }
                 HStack(alignment: .top, spacing: 14) {
                     if part != .sceneClip { clipWell }      // the New Design's Scenes stage shows the loop on its canvas
                     VStack(alignment: .leading, spacing: 8) {
                         if moveStyle == 0 {
 Button {
-    if p.clipPlaysOnce { confirmClip = true }
+    if p.clipPlan.once { confirmClip = true }
     else { model.checkClipsThen([ClipRisk.Item(label: "This scene", idea: p.scene, motion: p.motion)], kind: .loop) { confirmClip = true } }
-} label: { Label(p.clip == nil ? "Make the \(p.clipPlaysOnce ? "" : "loop ")clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))" : "Make another clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))", systemImage: "film") }
-                            .buttonStyle(.borderedProminent).disabled(working || p.picture == nil || (p.clipPlaysOnce && OpenRouterVideo.onceProblem(p.onceText) != nil))
-                            .help(p.picture == nil ? "Add or draw the picture first." : p.clipPlaysOnce && OpenRouterVideo.onceProblem(p.onceText) != nil ? OpenRouterVideo.onceProblem(p.onceText)! : "Makes the chosen length from the picture. You see the price first.")
+} label: { Label(p.clip == nil ? "Make the \(p.clipPlan.once ? "" : "loop ")clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))" : "Make another clip (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))", systemImage: "film") }
+                            .buttonStyle(.borderedProminent).disabled(working || p.picture == nil || (p.clipPlan.once && OpenRouterVideo.onceProblem(p.clipPlan.words) != nil))
+                            .help(p.picture == nil ? "Add or draw the picture first." : p.clipPlan.once && OpenRouterVideo.onceProblem(p.clipPlan.words) != nil ? OpenRouterVideo.onceProblem(p.clipPlan.words)! : "Makes the chosen length from the picture. You see the price first.")
 }
 if moveStyle == 1 {
 Button { model.loopUseKenBurns() } label: { Label("Make the camera move clip (free)", systemImage: "camera.viewfinder") }.buttonStyle(.borderedProminent).disabled(working || p.picture == nil)
@@ -470,7 +470,10 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                 }
                 if let c = p.clip, p.openings[c]?.text == nil {
                     HStack(spacing: 8) {
-                        if let s = p.loopScores[c], s < 90 {
+                        if p.trims[c]?.flow == true {
+                            Label("Loop: smooth flow. The movement keeps going where the clip repeats.", systemImage: "checkmark.seal").font(.callout)
+                                .foregroundStyle(Color.green).fixedSize(horizontal: false, vertical: true)
+                        } else if let s = p.loopScores[c], s < 90 {
                             Label("Loop: " + LoopVideo.loopQuality(s) + slowNote(p.loopDrift[c]), systemImage: s <= 3 ? "checkmark.seal" : "exclamationmark.triangle").font(.callout)
                                 .foregroundStyle(s <= 3 ? Color.green : (s <= 5 ? Color.secondary : Color.orange)).fixedSize(horizontal: false, vertical: true)
                                 .help("The app chose the stretch of the clip whose end matches its start most closely (in picture and motion), so the dissolve from the end back to the start joins two nearly identical moments. Parts that move one way and so can never match (like clouds sliding across) dissolve slowly over several seconds instead, and any slow change of brightness or colour is spread over the whole loop.")
@@ -486,7 +489,9 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
                 if let c = p.clip, p.openings[c]?.text == nil, let u = model.loopFile(c) {
                     let sourceLength = CMTimeGetSeconds(AVURLAsset(url: u).duration)
                     let times = LoopVideo.loopTimes(p.trim, length: sourceLength.isFinite ? sourceLength : 15)
-                    Text(String(format: "Repeats every %.2f seconds after blending.", times.1)).font(.callout).foregroundStyle(.secondary)
+                    let made = p.trim.flow == true ? FlowLoop.fileURL(u, within: FlowLoop.range(p.trim)) : nil
+                    let madeLength = made.map { CMTimeGetSeconds(AVURLAsset(url: $0).duration) }.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+                    Text(String(format: "Repeats every %.2f seconds after blending.", madeLength ?? times.1)).font(.callout).foregroundStyle(.secondary)
                     DisclosureGroup(isExpanded: $showTrim) {
                         VideoTrimView(fileURL: u, length: nil, start: p.trim.start, end: p.trim.end, heading: "The part that loops",
                                       subheading: "Only the part between the green and red markers repeats. Leave out anything you don't want (a jump, a flip, a moment that looks odd).") { s, e in model.loopSetTrim(start: s, end: e) }
@@ -505,7 +510,7 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
         }
         .onAppear { syncMoveStyle() }
         .onChange(of: p.clip) { _, _ in syncMoveStyle() }
-        .confirmationDialog(p.clipPlaysOnce ? "Make the clip?" : "Make the loop clip?", isPresented: $confirmClip, titleVisibility: .visible) {
+        .confirmationDialog(p.clipPlan.once ? "Make the clip?" : "Make the loop clip?", isPresented: $confirmClip, titleVisibility: .visible) {
             Button("Make it (≈ \(OpenRouter.formatUSD(model.loopClipPrice)))") { model.loopMakeClip() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -634,7 +639,7 @@ Button { model.loopChooseClip() } label: { Label("Use my own video clip…", sys
     var loopClipConfirmation: String {
         let quality = "Made at 768p"
         let credit = model.openRouterCredits.map { " Your credit: " + OpenRouter.formatCredits($0) + "." } ?? ""
-        return (p.clipPlaysOnce ? "A \(OpenRouterVideo.clipSeconds(forSectionSeconds: Double(p.clipLength ?? 15))) second clip from this picture that does what you typed. It plays once, then the picture holds still." : ClipOptions.durationExplanation) + " " + quality + ", at TBC Mischief 2's list price." + credit + " It takes a few minutes; you can keep working." + (p.clipPlaysOnce ? "" : model.clipAdviceNote)
+        return (p.clipPlan.once ? "A \(OpenRouterVideo.clipSeconds(forSectionSeconds: Double(p.clipLength ?? 15))) second clip from this picture that does what you typed. It plays once, then the picture holds still." : ClipOptions.durationExplanation) + " " + quality + ", at TBC Mischief 2's list price." + credit + " It takes a few minutes; you can keep working." + (p.clipPlan.once ? "" : model.clipAdviceNote)
     }
 
     var clipStrip: some View {

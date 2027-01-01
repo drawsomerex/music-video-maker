@@ -50,12 +50,13 @@ struct ClipPanel: View {
     var work: URL? { model.workDir }
     var coveredSeconds: Double { sec.clips.reduce(0) { $0 + $1.playSeconds } }
     var once: Bool { sec.clipOptions.once == true }
-    var problem: String? { once ? OpenRouterVideo.onceProblem(sec.clipOptions.onceText ?? "") : nil }
+    var problem: String? { let plan = sec.clipOptions.plan(prompt: sec.prompt); return plan.once ? OpenRouterVideo.onceProblem(plan.words) : nil }
     var outOfDate: Bool {
         guard let first = sec.clips.first else { return false }
-        if once { return problem == nil && (first.once != true || first.prompt != sec.clipOptions.onceText) }
+        let plan = sec.clipOptions.plan(prompt: sec.prompt)
+        if plan.once { return problem == nil && (first.once != true || first.prompt != plan.words) }
         let motion = (sec.clipOptions.motion ?? "").trimmingCharacters(in: CharacterSet(charactersIn: " \n."))
-        return first.once == true || Set(first.effects ?? []) != Set(sec.clipOptions.effects ?? []) || (first.once == false && !motion.isEmpty && !first.prompt.contains(motion))
+        return first.once == true || Set(first.effects ?? []) != Set(sec.clipOptions.activeEffects(prompt: sec.prompt)) || (first.once == false && !motion.isEmpty && !first.prompt.contains(motion))
     }
     var job: ClipJob? { model.clipJob?.section == section ? model.clipJob : nil }
 
@@ -72,9 +73,13 @@ struct ClipPanel: View {
             clipOptions
             ClipKindControls(playsOnce: Binding(get: { once }, set: { v in model.editClipOptions(section: section) { $0.once = v ? true : nil } }),
                              text: Binding(get: { sec.clipOptions.onceText ?? "" }, set: { v in model.editClipOptions(section: section, coalesce: true) { $0.onceText = v } }),
-                             effects: Binding(get: { sec.clipOptions.effects ?? [] }, set: { v in model.editClipOptions(section: section) { $0.effects = v.isEmpty ? nil : v } }),
+                             words: ClipOptions.words(prompt: sec.prompt, motion: sec.clipOptions.motion), effects: sec.clipOptions.effects ?? [],
+                             off: Binding(get: { sec.clipOptions.effectsOff ?? [] }, set: { v in model.editClipOptions(section: section) { $0.effectsOff = v.isEmpty ? nil : v } }),
+                             plan: sec.clipOptions.plan(prompt: sec.prompt),
+                             keep: Binding(get: { sec.clipOptions.keepKind == true }, set: { v in model.editClipOptions(section: section) { $0.keepKind = v ? true : nil } }),
                              motion: Binding(get: { sec.clipOptions.motion ?? "" }, set: { v in model.editClipOptions(section: section, coalesce: true) { $0.motion = v.isEmpty ? nil : v } }),
                              busy: job != nil || model.busy)
+            if sec.useClips && sec.repeatClips && sec.clips.count == 1 && sec.clips.first?.once != true { SectionFlowLine(section: section) }
             if outOfDate {
                 Label("The clip you have was made with different settings. Make a new clip to see the change.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }

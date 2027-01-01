@@ -219,6 +219,7 @@ extension LoopVideo {
         let source = CGSize(width: max(1, abs(upright.width)), height: max(1, abs(upright.height)))
         let crop = LoopShortOptions.crop(source: source, canvas: CGSize(width: W, height: H), framing: framing)
         let painter = LoopPainter(clip: clip, W: options.fillScreen ? Int(crop.width.rounded()) : W, H: options.fillScreen ? Int(crop.height.rounded()) : fgH, title: nil, trim: trim, sharpen: sharpen, opening: opening)
+        let fps = painter.fps                                       // 24 for a 24 fps clip
         let period = max(fps, Int((painter.period * Double(fps)).rounded()))
         let para = NSMutableParagraphStyle(); para.alignment = .center
         let titleImg = title.isEmpty ? nil : renderTextImage(NSAttributedString(string: title, attributes: [.font: serifFont(size: CGFloat(W) * 84 / 1080, weight: .semibold), .foregroundColor: NSColor.white, .paragraphStyle: para]),

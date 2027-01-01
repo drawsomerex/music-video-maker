@@ -108,7 +108,7 @@ extension LoopVideo {
         }
         var ratio = SIMD3<Float>(repeating: 0), n: Float = 0
         for k in stride(from: 0.0, through: f, by: 1.0 / 12) { ratio += smoothMean(s + P + k) / simd_max(smoothMean(s + k), SIMD3(repeating: 1)); n += 1 }
-        var drift = ratio / max(n, 1)
+        var drift = trim.steady ? SIMD3<Float>(repeating: 1) : ratio / max(n, 1)
         drift = simd_clamp(drift, SIMD3(repeating: 0.85), SIMD3(repeating: 1.15))
         if simd_reduce_max(simd_abs(drift - 1)) < 0.004 { drift = SIMD3(repeating: 1) }
         // with the colour lock applied, how far each square's end is from its start, against how much it changes by itself in a second

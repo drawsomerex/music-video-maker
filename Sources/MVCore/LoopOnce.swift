@@ -98,28 +98,29 @@ extension LoopVideo {
     typealias ClipMaker = (_ prompt: String, _ first: Data, _ last: Data?, _ seconds: Int, _ onJob: @escaping (String) throws -> Void) async throws -> OpenRouterVideo.Clip
 
     /// "Plays once": one paid clip from the picture (no last frame) with exactly your words.
-    public static func makeOnceClip(_ p: inout LoopProject, dir: URL, config: Config = .load(), onPhase: ((String) -> Void)? = nil) async throws {
-        try await makeOnceClip(&p, dir: dir, config: config) { prompt, first, last, seconds, onJob in
+    public static func makeOnceClip(_ p: inout LoopProject, dir: URL, config: Config = .load(), onPhase: ((String) -> Void)? = nil, words: String? = nil) async throws {
+        try await makeOnceClip(&p, dir: dir, config: config, words: words) { prompt, first, last, seconds, onJob in
             try await OpenRouterVideo.generate(prompt: prompt, firstFrameJPEG: first, lastFrameJPEG: last, seconds: seconds, apiKey: config.openRouterKey,
                                                resolution: OpenRouterVideo.resolution, exactPrompt: true, onJob: onJob, onPhase: onPhase)
         }
         if config.videoRealismCheck, let c = p.clip, let bought = p.openings[c]?.file {
             let checkBase = p
             onPhase?("Checking the clip looks physically believable…")
-            let check = await Pipeline.realismWarning(clipFile: dir.appendingPathComponent(bought), idea: p.onceText, config: config)
+            let check = await Pipeline.realismWarning(clipFile: dir.appendingPathComponent(bought), idea: words ?? p.onceText, config: config)
             p.videoUSD += check.costUSD; p.clipWarning = check.warning
             try saveMediaResult(p, startedFrom: checkBase, dir: dir)
         }
     }
-    static func makeOnceClip(_ p: inout LoopProject, dir: URL, config: Config, maker: ClipMaker) async throws {
+    static func makeOnceClip(_ p: inout LoopProject, dir: URL, config: Config, words: String? = nil, maker: ClipMaker) async throws {
+        let said = words ?? p.onceText                  // exactly as typed
         guard pendingLoopJobs(dir).allSatisfy({ p.ownedClipFiles.contains(clipFile(job: $0.id)) }), p.pendingJob == nil else {
             throw MVError("A paid clip is still pending. Reopen this project to recover it before ordering another clip.")
         }
-        if let problem = OpenRouterVideo.onceProblem(p.onceText) { throw MVError(problem) }
+        if let problem = OpenRouterVideo.onceProblem(said) { throw MVError(problem) }
         guard let pic = p.picture, let frame = Pipeline.firstFrameJPEG(file: dir.appendingPathComponent(pic)) else { throw MVError("Make or add the picture first. The clip starts from it.") }
-        var options = ClipOptions(seconds: p.clipLength); options.once = true; options.onceText = p.onceText
+        var options = ClipOptions(seconds: p.clipLength); options.once = true; options.onceText = said
         let record = options
-        let clip = try await maker(p.onceText, frame, nil, options.generatedSeconds()) { id in
+        let clip = try await maker(said, frame, nil, options.generatedSeconds()) { id in
             try recordLoopJob(PendingLoopJob(id: id, options: record, role: "once"), dir: dir)
         }
         p.pendingOptions = options

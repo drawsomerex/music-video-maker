@@ -75,14 +75,18 @@ public final class FrameComposer: @unchecked Sendable {
             var tailFocal: [CGPoint] = []
             if sec.useClips && !sec.clips.isEmpty {
                 if sec.repeatClips && sec.clips.count == 1, let c1 = sec.clips.first {
-                    repeatSource = VideoClipSource(url: work.appendingPathComponent(c1.file), maxPixel: maxPx, start: c1.trimStart, end: c1.trimEnd, sharpenFor: sharpenFor)
+                    repeatSource = Self.repeating(work.appendingPathComponent(c1.file), start: c1.trimStart, end: c1.trimEnd, flow: sec.smoothFlow == true, maxPixel: maxPx, sharpenFor: sharpenFor)
                 } else {
                     segs = sec.clips.map { ClipSegment(source: VideoClipSource(url: work.appendingPathComponent($0.file), maxPixel: maxPx, start: $0.trimStart, end: $0.trimEnd, sharpenFor: sharpenFor), offset: $0.offset, seconds: $0.playSeconds) }
                     if let l = sec.clips.last, l.trimEnd == nil, let ax = l.focalAX, let ay = l.focalAY, let bx = l.focalBX, let by = l.focalBY { tailFocal = [CGPoint(x: ax, y: ay), CGPoint(x: bx, y: by)] }
                 }
             } else if let c, let vf = c.videoFile {
-                let src = VideoClipSource(url: work.appendingPathComponent(vf), maxPixel: maxPx, start: c.videoStart, end: c.videoEnd, sharpenFor: sharpenFor)
-                if c.videoRepeat { repeatSource = src } else { segs = [ClipSegment(source: src, offset: 0, seconds: src.playSeconds)] }
+                if c.videoRepeat {
+                    repeatSource = Self.repeating(work.appendingPathComponent(vf), start: c.videoStart, end: c.videoEnd, flow: sec.smoothFlow == true, maxPixel: maxPx, sharpenFor: sharpenFor)
+                } else {
+                    let src = VideoClipSource(url: work.appendingPathComponent(vf), maxPixel: maxPx, start: c.videoStart, end: c.videoEnd, sharpenFor: sharpenFor)
+                    segs = [ClipSegment(source: src, offset: 0, seconds: src.playSeconds)]
+                }
             }
             let hasTail = !segs.isEmpty
             if hasTail { candidateMode = 0 }
@@ -130,6 +134,21 @@ public final class FrameComposer: @unchecked Sendable {
             hook = HookTitleLayer(text: text, W: W, H: H, mode: style.titleMode, accent: style.accent)
             cta = sh.cta.isEmpty ? nil : CTALayer(text: sh.cta, W: W, H: H, start: max(2.5, totalDuration - 2.6), accent: style.accent)
         } else { hook = nil; cta = nil }
+    }
+
+    /// A clip that repeats until its part of the song ends. With "Flowing water, fire or smoke" the made flow loop plays straight round.
+    static func repeating(_ url: URL, start: Double, end: Double?, flow: Bool, maxPixel: Int, sharpenFor: Int?) -> VideoClipSource {
+        if flow, let made = FlowLoop.file(for: url, within: (start, end)) {
+            let src = VideoClipSource(url: made, maxPixel: maxPixel, sharpenFor: sharpenFor)
+            src.blendOverride = 0
+            return src
+        }
+        return VideoClipSource(url: url, maxPixel: maxPixel, start: start, end: end, sharpenFor: sharpenFor)
+    }
+
+    /// Every video file the plan plays.
+    static func clipFiles(_ p: Plan) -> [String] {
+        TimelineEditor.renderSections(p.sections).flatMap { s in s.useClips && !s.clips.isEmpty ? s.clips.map(\.file) : [s.selectedCandidate?.videoFile].compactMap { $0 } }
     }
 
     // Keep scene configuration separate from the initializer: the Swift 6.3 release optimizer otherwise leaks a PhotoScene ownership value.
@@ -286,6 +305,8 @@ public enum VideoRenderer {
         } ?? false
         let beats: [Double] = (wantsBeats && plan.hasAudioFile) ? await BeatDetector.beats(audioPath: Pipeline.audioURL(plan, work: work).path, start: short!.start, end: short!.end, work: work) : []
         try Task.checkCancellation()
+        var settings = settings
+        if settings.fps == 30 { settings.fps = FrameRate.of(FrameComposer.clipFiles(plan).map { work.appendingPathComponent($0) }) }      // 24 fps clips are not padded to 30
         let composer = FrameComposer(plan: plan, work: work, settings: settings, short: short, beats: beats)
         let W = settings.width, H = settings.height, fps = settings.fps
         let total = Int(ceil(composer.totalDuration * Double(fps)))

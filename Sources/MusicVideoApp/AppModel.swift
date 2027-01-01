@@ -1126,6 +1126,7 @@ final class AppModel: ObservableObject {
     }
     @Published var showGuide = QuickGuideView.shouldShowFirst
     @Published var clipJob: ClipJob?                // the video clip being made right now (or waiting for your decision)
+    @Published var smoothing = false             // "Smooth the flow" is being made
     @Published var videoPricePerSecond = OpenRouterVideo.fallbackPricePerSecond
     var clipTask: Task<Void, Never>?
     var clipTaskID = UUID()
@@ -1402,7 +1403,7 @@ final class AppModel: ObservableObject {
 
             plan = p; workDir = folder; title = p.title; subject = p.subject; songNotes = p.songNotes; settingTheme = p.setting; lyrics = AppModel.lyricsText(of: p)
             projectBaseline = nil; outputURL = nil; renderedShorts = []
-            stage = .plan; remember(folder); loadWaveform(); refreshOpenRouterCredits(silent: true); recoverClips()
+            stage = .plan; remember(folder); loadWaveform(); refreshOpenRouterCredits(silent: true); recoverClips(); autoFlowAll()
         } catch { errorMessage = "Couldn't open that project: \(error.localizedDescription)" }
     }
 

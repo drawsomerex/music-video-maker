@@ -86,9 +86,16 @@ public struct ClipTrim: Codable, Equatable { public var start = 0.0; public var 
     public var ghostRisk: Double? = nil        // 0…1: how much that subject would show twice with the plain dissolve (nil = not checked yet)
     public var ghostLeft: Double? = nil        // 0…1: how much of it still shows twice with the subject-aware blend
     public var hardCut: Bool? = nil            // jump from the end straight to the start (no dissolve at all)
+    public var chosen: Bool? = nil             // you moved the markers yourself
+    public var flow: Bool? = nil               // the flow smoothing is on (switched on by the scene's words)
+    public var flowWord: String? = nil         // the word that did it
+    public var flowOff: Bool? = nil            // you turned it off
+    public var flowRefused: Bool? = nil        // a moving animal was found, so it stays off
+    public var flowShort: Bool? = nil          // the clip is too short for it
+    var steady = false                         // not saved: playing a made flow loop, which needs no colour lock
     public init(start: Double = 0, end: Double? = nil, blend: Double? = nil, clean: [Double]? = nil, hardCut: Bool? = nil) { self.start = start; self.end = end; self.blend = blend; self.clean = clean; self.hardCut = hardCut }
     // Written by hand: older projects lack the newer keys, and a number that is not finite (NaN) can never be written to the project file.
-    enum CodingKeys: String, CodingKey { case start, end, blend, clean, subject, ghostRisk, ghostLeft, hardCut }
+    enum CodingKeys: String, CodingKey { case start, end, blend, clean, subject, ghostRisk, ghostLeft, hardCut, chosen, flow, flowWord, flowOff, flowRefused, flowShort }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         start = (try c.decodeIfPresent(Double.self, forKey: .start)) ?? 0
@@ -97,6 +104,9 @@ public struct ClipTrim: Codable, Equatable { public var start = 0.0; public var 
         subject = try? c.decodeIfPresent(String.self, forKey: .subject)
         ghostRisk = try? c.decodeIfPresent(Double.self, forKey: .ghostRisk); ghostLeft = try? c.decodeIfPresent(Double.self, forKey: .ghostLeft)
         hardCut = try? c.decodeIfPresent(Bool.self, forKey: .hardCut)
+        chosen = try? c.decodeIfPresent(Bool.self, forKey: .chosen); flow = try? c.decodeIfPresent(Bool.self, forKey: .flow)
+        flowRefused = try? c.decodeIfPresent(Bool.self, forKey: .flowRefused)
+        flowWord = try? c.decodeIfPresent(String.self, forKey: .flowWord); flowOff = try? c.decodeIfPresent(Bool.self, forKey: .flowOff); flowShort = try? c.decodeIfPresent(Bool.self, forKey: .flowShort)
     }
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self)
@@ -107,6 +117,8 @@ public struct ClipTrim: Codable, Equatable { public var start = 0.0; public var 
         try c.encodeIfPresent(subject, forKey: .subject)
         try c.encodeIfPresent(fin(ghostRisk), forKey: .ghostRisk); try c.encodeIfPresent(fin(ghostLeft), forKey: .ghostLeft)
         try c.encodeIfPresent(hardCut, forKey: .hardCut)
+        try c.encodeIfPresent(chosen, forKey: .chosen); try c.encodeIfPresent(flow, forKey: .flow); try c.encodeIfPresent(flowRefused, forKey: .flowRefused)
+        try c.encodeIfPresent(flowWord, forKey: .flowWord); try c.encodeIfPresent(flowOff, forKey: .flowOff); try c.encodeIfPresent(flowShort, forKey: .flowShort)
     } }
 
 /// Title cards: none (the default), only the video's title at the beginning, or the video's title and then a card for every song.
@@ -176,7 +188,9 @@ public struct LoopProject: Codable, Equatable {
     public var clipPlaysOnce = false             // the next clip: false = "Loops (repeats smoothly)", true = "Plays once" (see LoopOnce.swift)
     public var onceText = ""                     // "Describe what should happen": sent exactly as typed
     public var motionVersion = 2                 // which instructions wrote the cached "what moves" words (see dropStaleMotion)
-    public var effects: [ClipEffect] = []        // falling snow, glitter, rays of sun
+    public var effects: [ClipEffect] = []        // falling snow, glitter, rays of sun ticked in an older version
+    public var effectsOff: [ClipEffect] = []     // effects you turned off although the words ask for them
+    public var keepClipKind = false              // keep "Loops" or "Plays once" as picked, whatever the words suggest
     public var clipEffects: [String: [ClipEffect]] = [:]   // clip → the effects it was made with
     public var flights: [String] = []           // bought clips that play once (originals; the scene is the held picture or an older resting loop)
     public var flightDraft: FlightDraft?        // from an older version: a bought one-way clip not yet put in the video
@@ -203,7 +217,7 @@ public struct LoopProject: Codable, Equatable {
     public init() {}
     public var shownTitle: String { screenTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? title : screenTitle }
 
-    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, includeMusic, exportAudioFile, exportAudioName, exportHeight, exportHEVC, stillClouds, clipPlaysOnce, onceText, motionVersion, cameraShots, flights, flightDraft, openings, effects, clipEffects }
+    enum CodingKeys: String, CodingKey { case kenBurnsPaths, songVideos, sceneSlots, scenesV2, id, title, screenTitle, about, songFile, songSeconds, tracks, analysis, transition, crossfade, gap, evenVolume, shuffle, playOnce, cards, scene, style, motion, pictures, picture, clips, clip, sharpClip, shortOptions, clipLength, motionByPicture, versionCosts, versionQualities, pendingOptions, clearSky, subject, sceneClips, sceneChange, sceneMinutes, subjectClose, subjectKind, sceneChanges, nextFocus, sceneDrawn, weather, timeOfDay, shot, checks, enhanced, enlarged, cast, castSheet, source, pictureQuality, sharpenClips, brightness, pendingJob, hours, imagesUSD, videoUSD, pictureCount, output, thumbnail, listing, trims, clipWarning, loopScores, loopDrift, thumbText, thumbDesign, ambient, includeMusic, exportAudioFile, exportAudioName, exportHeight, exportHEVC, stillClouds, clipPlaysOnce, onceText, motionVersion, cameraShots, flights, flightDraft, openings, effects, effectsOff, keepClipKind, clipEffects }
     public init(from d: Decoder) throws {                          // every field has a default, so older loop projects always open
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
@@ -235,6 +249,8 @@ public struct LoopProject: Codable, Equatable {
         clipPlaysOnce = try c.decodeIfPresent(Bool.self, forKey: .clipPlaysOnce) ?? false
         onceText = try c.decodeIfPresent(String.self, forKey: .onceText) ?? ""
         effects = (try? c.decodeIfPresent([ClipEffect].self, forKey: .effects)) ?? []
+        effectsOff = (try? c.decodeIfPresent([ClipEffect].self, forKey: .effectsOff)) ?? []
+        keepClipKind = (try? c.decodeIfPresent(Bool.self, forKey: .keepClipKind)) ?? false
         clipEffects = (try? c.decodeIfPresent([String: [ClipEffect]].self, forKey: .clipEffects)) ?? [:]
         flights = try c.decodeIfPresent([String].self, forKey: .flights) ?? []
         flightDraft = (try? c.decodeIfPresent(FlightDraft.self, forKey: .flightDraft)) ?? nil
@@ -672,26 +688,46 @@ public enum LoopVideo {
         _ = PictureLibrary.save(dir.appendingPathComponent(name), title: p.title, config: config)
         p.clips.append(name); p.clip = name
         applyCheck(&p, clip: name, dir: dir)
+        autoFlow(&p, clip: name, dir: dir)
         try saveMediaResult(p, startedFrom: taskBase, dir: dir)
     }
 
-    /// The clip brief for a locked-off still-frame loop (TBC Mischief 2 with `first_frame == last_frame`).
-    /// Kept short on purpose: the model reads at most 2,000 characters, and it tends to draw whatever it reads, even after "no". So it names only
-    /// what the user's picture has (the "what moves" words), never an example creature or object, and describes what should happen rather than listing
-    /// what should not. The picture itself carries the scene, the look and the light, so the scene and style words are not repeated.
-    public static func clipPrompt(scene: String, motion: String = "", style: String = "", seconds: Int = 15, stillClouds: Bool = false, effects: [ClipEffect] = []) -> String {
-        // ticked effects lift only the rules that would forbid them; their own sentence is added by ClipEffect.add
-        let fx = ClipEffect.names(effects), glows = effects.contains(.sunRays), glints = effects.contains(.glitter)
-        var m = motion.trimmingCharacters(in: CharacterSet(charactersIn: " \n."))
-        if m.count > 500 { m = String(m.prefix(500)); if let cut = m.lastIndex(where: { ",; ".contains($0) }) { m = String(m[..<cut]).trimmingCharacters(in: CharacterSet(charactersIn: " ,;")) } }
-        return [
-            "A living still picture. Static locked camera for the whole clip: no pan, no tilt, no zoom, no drift.",
-            "Animate only what is already in the first frame. Everything in view stays the same, in the same number, from start to finish, and nothing new comes into view.",
-            "What moves: " + (m.isEmpty ? "only the parts of this picture that would naturally stir, very gently." : m + "."),
-            "Movement is smooth, natural and unhurried for all \(seconds) seconds." + (stillClouds ? " The sky and clouds are completely still." : ""),
-            (glows || glints ? "Apart from \(fx), the" : "The") + " light and colours stay as in the first frame.",
-            "One continuous shot that ends exactly as it began. Quiet natural sound, no music, no voices.",
-        ].joined(separator: "\n")
+    /// The loop clip's instruction, in the video model's own layout (alignment line, description, soundscape, music). Your "what moves" words go inside it
+    /// exactly as typed; only the app's own sentences are adapted to them, or shortened to stay within the limit. `flow`: the scene's words.
+    public static func clipPrompt(scene: String, motion: String = "", style: String = "", seconds: Int = 15, stillClouds: Bool = false, effects: [ClipEffect] = [], flow: String = "") -> String {
+        let words = motion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let moving = words.isEmpty ? "The parts of the scene that would naturally stir move very gently." : "What moves: " + words + (".!?".contains(words.last!) ? "" : ".")
+        let camera = ClipWords.movesCamera(words)
+        let kind = camera ? nil : WordTriggers.flowWord(in: flow + ". " + words)
+        let light = effects.isEmpty && words.range(of: ClipWords.lightChange, options: [.regularExpression, .caseInsensitive]) == nil
+        let align = "How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the "
+            + String(format: "%.2f", Double(seconds)) + "-second mark of the target video."
+        let view = camera ? "The camera moves as described and returns to the exact framing of Picture 1 by the last frame."
+                          : "Static Shot. The camera position and lens remain still."
+        let keep = "Everything visible in Picture 1 stays in view, in the same number and place."
+        let pace: String
+        if let kind {
+            let what = kind.range(of: "fire|flame", options: .regularExpression) != nil ? "The flames flicker at a steady rate"
+                : kind.contains("smoke") ? "Smoke rises at a constant speed" : kind.contains("rain") ? "Rain falls at a constant speed"
+                : kind.range(of: "fog|mist", options: .regularExpression) != nil ? "The mist drifts at a constant speed"
+                : (flow + " " + words).range(of: #"\b(rocks?|stones?)\b"#, options: [.regularExpression, .caseInsensitive]) != nil ? "Water flows at a constant speed over the rocks" : "Water flows at a constant speed"
+            pace = what + " in continuous, unbroken motion" + (light ? "; the surroundings, light and exposure stay unchanged." : ".")
+        } else {
+            pace = "Movement is smooth, natural and unhurried for all \(seconds) seconds, and the last frame matches Picture 1." + (light ? " The light and colours stay unchanged." : "")
+        }
+        let clouds = stillClouds ? "The sky and clouds are completely still." : ""
+        let added = ClipEffect.ordered(effects).map(\.sentence).joined(separator: " ")
+        func build(_ parts: [String], sound: String) -> String {
+            [align, "", "integrated_multimodal_description: [Shot 1] In the art style, framing and composition of Picture 1. " + parts.filter { !$0.isEmpty }.joined(separator: " "),
+             "overall_soundscape: " + sound, "non_diegetic_music: N/A"].joined(separator: "\n")
+        }
+        let sound = "Quiet natural ambient sound of the place continues evenly."
+        // the whole of the app's wording; then less of it when your words are long
+        for prompt in [build([view, keep, moving, pace, clouds, added], sound: sound), build([view, moving, pace, clouds, added], sound: "Quiet ambient sound."),
+                       build([view, moving, added], sound: "Quiet ambient sound.")] where OpenRouterVideo.promptLength(prompt) <= OpenRouterVideo.promptLimit {
+            return prompt
+        }
+        return OpenRouterVideo.promptLength(words) > 0 ? words : build([view, moving], sound: "Quiet.")
     }
 
     /// The instruction for listing what moves in the picture (a separate wording for frozen clouds).
@@ -705,10 +741,10 @@ public enum LoopVideo {
         return "This picture becomes a short looping video with a completely still camera. Look carefully at THIS picture and list what in it should move, and how, " +
             "so it looks real. Name only things you can actually see in it, in the order of how much they matter. Never mention anything that is not in the picture, " +
             "not even to say that it stays still or is absent, and never copy things from the example. Moving water, waves, rain, snow, fire, smoke and flames move " +
-            "naturally (for water, say how it moves near the shore or edge too), and everything moves slowly, at roughly a quarter of its natural speed; " + sky + "anything that turns or flows " +
+            "naturally (for water, say how it moves near the shore or edge too), and everything moves slowly, at roughly a quarter of its natural speed (except water, fire, smoke and rain, which flow steadily at their natural speed); " + sky + "anything that turns or flows " +
             "(a water wheel, a waterfall, a stream) keeps the same direction the whole time (say which way); any person or animal you can see only makes small movements in place (never walking, riding or travelling across the picture, which would jump back when the clip repeats); if you see none, do not mention people or animals. Then say which large things stay still. The form, for a quite different picture " +
             "(a snowy cabin): " + example + ". " +
-            "One line, 15–40 words. Reply with ONLY that line."
+            "Write only what does happen, without the words no, not or without. One line, 15–40 words. Reply with ONLY that line."
     }
 
     /// Looks at the picture once (a cheap cloud vision call, a fraction of a cent) and lists what should move in the loop clip. Returns the text and its cost.
@@ -741,14 +777,15 @@ public enum LoopVideo {
     public static func clipPrice(perSecond768: Double, seconds: Int? = nil) -> Double { ClipOptions(seconds: seconds).price(perSecond768: perSecond768) }
 
     /// Makes the selected loop clip from the picture in use. The order is recorded the moment it is placed, so a paid clip is never lost.
-    public static func makeClip(_ p: inout LoopProject, dir: URL, config: Config = .load(), onPhase: ((String) -> Void)? = nil) async throws {
+    public static func makeClip(_ p: inout LoopProject, dir: URL, config: Config = .load(), onPhase: ((String) -> Void)? = nil, words: String? = nil) async throws {
         guard pendingLoopJobs(dir).allSatisfy({ p.ownedClipFiles.contains(clipFile(job: $0.id)) }), p.pendingJob == nil else { throw MVError("A paid clip is still pending. Reopen this project to recover it before ordering another clip.") }
         guard let pic = p.picture, let frame = Pipeline.firstFrameJPEG(file: dir.appendingPathComponent(pic)) else { throw MVError("Make or add the picture first. The clip starts from it.") }
         let scene = p.scene.trimmingCharacters(in: .whitespacesAndNewlines)
         var options = ClipOptions(seconds: p.clipLength)
-        options.effects = p.effects
+        let effects = p.activeEffects              // asked for by the words, or ticked in an older version
+        options.effects = effects
         // Always a loop; "Plays once" is bought only by makeOnceClip, so nothing automatic ever sends your description.
-        let brief = ClipEffect.add(to: clipPrompt(scene: scene, motion: p.motion, style: p.style, seconds: options.generatedSeconds(), stillClouds: p.stillClouds, effects: p.effects), p.effects)
+        let brief = clipPrompt(scene: scene, motion: words ?? p.motion, style: p.style, seconds: options.generatedSeconds(), stillClouds: p.stillClouds, effects: effects, flow: p.sceneWords)
         // Anchor both first_frame and last_frame to the same hero picture for a native seamless loop!
         let clip = try await OpenRouterVideo.generate(prompt: brief, firstFrameJPEG: frame, lastFrameJPEG: frame, seconds: options.generatedSeconds(), apiKey: config.openRouterKey,
                                                       resolution: OpenRouterVideo.resolution, exactPrompt: true,
@@ -785,9 +822,10 @@ public enum LoopVideo {
     /// The clip in use was made with another kind, description or effects than the ones chosen now.
     public static func clipIsOutOfDate(_ p: LoopProject) -> Bool {
         guard let c = p.clip else { return false }
-        if p.clipPlaysOnce { return OpenRouterVideo.onceProblem(p.onceText) == nil && p.openings[c]?.text != p.onceText }
+        let plan = p.clipPlan
+        if plan.once { return OpenRouterVideo.onceProblem(plan.words) == nil && p.openings[c]?.text != plan.words }
         if p.openings[c]?.text != nil { return true }
-        return ClipEffect.ordered(p.effects) != ClipEffect.ordered(p.clipEffects[c] ?? [])
+        return p.activeEffects != ClipEffect.ordered(p.clipEffects[c] ?? [])
     }
 
     static func keepClip(_ p: inout LoopProject, dir: URL, data: Data, cost: Double, config: Config, jobID: String? = nil) async throws {
@@ -835,7 +873,7 @@ public enum LoopVideo {
             // a one-way-and-back clip ordered by an older version: kept whole, never cut to a "best loop" (that would cut the movement out)
             p.clipWarning = nil
             p.trims[name] = nativeJoin(dir.appendingPathComponent(name)) ?? ClipTrim(blend: 0.25)
-        } else { applyCheck(&p, clip: name, dir: dir) }
+        } else { applyCheck(&p, clip: name, dir: dir); autoFlow(&p, clip: name, dir: dir) }
         p.pendingOptions = nil
         try saveMediaResult(p, startedFrom: taskBase, dir: dir)
     }
@@ -878,6 +916,13 @@ public enum LoopVideo {
     @discardableResult
     public static func checkIfNeeded(_ p: inout LoopProject, dir: URL) -> Bool {
         guard let c = p.clip, FileManager.default.fileExists(atPath: dir.appendingPathComponent(c).path) else { return false }
+        var changed = checkLoop(&p, clip: c, dir: dir)
+        // the flow smoothing follows the words, for clips you already have too (free; the original clip is kept)
+        for clip in Set(sceneClips(p) + [c]) where autoFlow(&p, clip: clip, dir: dir) { changed = true }
+        return changed
+    }
+
+    private static func checkLoop(_ p: inout LoopProject, clip c: String, dir: URL) -> Bool {
         if p.trims[c] == nil { applyCheck(&p, clip: c, dir: dir, turning: false); return true }
         // clips from before the best-loop search: find it, unless you moved the markers yourself
         if p.loopScores[c] == nil, p.clipWarning == nil, p.trims[c] == ClipTrim() { applyBestLoop(&p, clip: c, dir: dir); return true }
@@ -1036,7 +1081,8 @@ public enum LoopVideo {
         let steps = stride(from: 1, to: fr.t.count, by: 3).map { diff($0 - 1, $0) }
         let mean = steps.map(\.mean).sorted()[steps.count / 2], worst = steps.map(\.worst).sorted()[steps.count / 2]
         let end = diff(fr.t.count - 1, 0)
-        guard end.mean <= max(4, mean * 2), end.worst <= max(20, worst * 2) else { return nil }
+        // (the small floors allow for the picture's own compression noise; anything more must be in keeping with how much the clip changes by itself)
+        guard end.mean <= max(0.8, mean * 1.5), end.worst <= max(6, worst * 1.5) else { return nil }
         return ClipTrim(hardCut: true)
     }
 
@@ -1050,7 +1096,7 @@ public enum LoopVideo {
         let cur = p.trims[clip] ?? ClipTrim()
         let clean = p.clipWarning != nil ? ClipTrim(start: cur.clean?.first ?? cur.start, end: cur.clean?.last ?? cur.end) : ClipTrim()
         guard let r = bestLoop(dir.appendingPathComponent(clip), within: clean) else { p.loopScores[clip] = 99; return }
-        p.trims[clip] = r.trim; p.loopScores[clip] = r.score; p.loopDrift[clip] = r.share
+        p.trims[clip] = r.trim; p.trims[clip]?.flow = cur.flow; p.trims[clip]?.flowRefused = cur.flowRefused; p.trims[clip]?.flowOff = cur.flowOff; p.trims[clip]?.flowWord = cur.flowWord; p.loopScores[clip] = r.score; p.loopDrift[clip] = r.share
     }
 
     /// The rating and the slowly dissolving share for the loop as it is now (after you move the markers, or for loops rated before the slow dissolve).
@@ -1154,9 +1200,9 @@ public enum LoopVideo {
         private var out: [CMSampleBuffer] = []
         private let lock = NSLock()
         private var next = 0                    // timestamps keep rising across pieces (the encoder needs that); they are set again when written
-        let W: Int, H: Int
-        init(W: Int, H: Int, bitrate: Int, hevc: Bool = false) throws {
-            self.W = W; self.H = H
+        let W: Int, H: Int, fps: Int
+        init(W: Int, H: Int, bitrate: Int, hevc: Bool = false, fps: Int = LoopVideo.fps) throws {
+            self.W = W; self.H = H; self.fps = fps
             var s: VTCompressionSession?
             let codec: CMVideoCodecType = hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
             let spec = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true] as CFDictionary
@@ -1168,8 +1214,8 @@ public enum LoopVideo {
             }
             VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)   // every picture depends only on earlier ones: a piece can follow any piece
             VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: bitrate as CFNumber)
-            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: LoopVideo.fps as CFNumber)
-            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: (LoopVideo.fps * 4) as CFNumber)
+            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: fps as CFNumber)
+            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: (fps * 4) as CFNumber)
             // Match the main renderer's SDR Rec.709 contract, including compressed pieces and previews.
             VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ColorPrimaries, value: kCMFormatDescriptionColorPrimaries_ITU_R_709_2)
             VTSessionSetProperty(s, key: kVTCompressionPropertyKey_TransferFunction, value: kCMFormatDescriptionTransferFunction_ITU_R_709_2)
@@ -1182,8 +1228,8 @@ public enum LoopVideo {
             guard let s = session else { return }
             let index = next; next += 1
             let props = keyframe ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
-            VTCompressionSessionEncodeFrame(s, imageBuffer: pb, presentationTimeStamp: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(LoopVideo.fps)),
-                                            duration: CMTime(value: 1, timescale: CMTimeScale(LoopVideo.fps)), frameProperties: props, infoFlagsOut: nil) { [weak self] status, _, sb in
+            VTCompressionSessionEncodeFrame(s, imageBuffer: pb, presentationTimeStamp: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps)),
+                                            duration: CMTime(value: 1, timescale: CMTimeScale(fps)), frameProperties: props, infoFlagsOut: nil) { [weak self] status, _, sb in
                 guard status == noErr, let sb, let self else { return }
                 self.lock.lock(); self.out.append(sb); self.lock.unlock()
             }
@@ -1209,9 +1255,17 @@ public enum LoopVideo {
         /// A one-way flight played once, straight through, before the loop (nil = none). `openingFrames` is its length at the video's frame rate.
         let opening: VideoClipSource?
         let openingEnd: Double
-        var openingFrames: Int { opening == nil ? 0 : max(1, Int((openingEnd * Double(LoopVideo.fps)).rounded())) }
+        var openingFrames: Int { opening == nil ? 0 : max(1, Int((openingEnd * Double(fps)).rounded())) }
         static let handover = 0.25
+        /// The video's frame rate: 24 for 24 fps clips, so no picture is shown twice.
+        var fps: Int
         init(clip: URL, W: Int, H: Int, title: String?, trim: ClipTrim = ClipTrim(), sharpen: Bool = true, opening flight: (file: URL, end: Double)? = nil) {
+            // "Flowing water, fire or smoke": the made flow loop is played instead of the clip, straight round. Every preview, video and Short comes through here.
+            var clip = clip, trim = trim
+            if trim.flow == true, flight == nil, let made = FlowLoop.file(for: clip, within: FlowLoop.range(trim)) {
+                clip = made; trim = ClipTrim(blend: 0, hardCut: true); trim.steady = true
+            }
+            fps = FrameRate.of([flight?.file ?? clip])
             let length = CMTimeGetSeconds(AVURLAsset(url: clip).duration)
             let (s, P, f) = LoopVideo.loopTimes(trim, length: length.isFinite && length > 0 ? length : 15)
             let b = LoopVideo.loopBlend(clip, trim: trim)
@@ -1286,9 +1340,9 @@ public enum LoopVideo {
         /// One moment of "flight, then the resting loop": `frame` counts from the start of the flight.
         func drawSinceOpening(_ frame: Int, period: Int, ctx: CGContext) {
             let n = openingFrames
-            if frame < n { drawOpening(Double(frame) / Double(LoopVideo.fps), ctx: ctx); return }
-            drawLoop(Double((frame - n) % max(1, period)) / Double(LoopVideo.fps), ctx: ctx)
-            drawHandover(Double(frame - n) / Double(LoopVideo.fps), ctx: ctx)
+            if frame < n { drawOpening(Double(frame) / Double(fps), ctx: ctx); return }
+            drawLoop(Double((frame - n) % max(1, period)) / Double(fps), ctx: ctx)
+            drawHandover(Double(frame - n) / Double(fps), ctx: ctx)
         }
         /// A quarter-second dissolve from the landed picture into the resting loop, so a slight difference in colour never jumps.
         func drawHandover(_ since: Double, ctx: CGContext) {
@@ -1336,8 +1390,8 @@ public enum LoopVideo {
     /// Full size, so it can be watched full screen and zoomed into.
     public static func makePreview(clip: URL, output: URL, trim: ClipTrim = ClipTrim(), width: Int = 1920, height: Int = 1080, sharpen: Bool = true, opening: (file: URL, end: Double)? = nil) async throws {
         let painter = LoopPainter(clip: clip, W: width, H: height, title: nil, trim: trim, sharpen: sharpen, opening: opening)
-        let period = Int((painter.period * Double(fps)).rounded())
-        try await writePreview(frames: painter.openingFrames + period, width: width, height: height, output: output) { painter.drawSinceOpening($0, period: period, ctx: $1) }
+        let period = Int((painter.period * Double(painter.fps)).rounded())
+        try await writePreview(frames: painter.openingFrames + period, fps: painter.fps, width: width, height: height, output: output) { painter.drawSinceOpening($0, period: period, ctx: $1) }
     }
 
     /// Just the join: the last seconds of the loop and the first seconds again, drawn by the same painter as the loop preview, the long video and the
@@ -1345,12 +1399,12 @@ public enum LoopVideo {
     public static func makeJoinPreview(clip: URL, output: URL, trim: ClipTrim = ClipTrim(), width: Int = 960, height: Int = 540) async throws {
         let painter = LoopPainter(clip: clip, W: width, H: height, title: nil, trim: trim, sharpen: false)
         let lead = min(2.5, painter.period / 2 - 0.1), after = min(2.5 + painter.fade, painter.period / 2 - 0.1)
-        let frames = max(2, Int(((lead + after) * Double(fps)).rounded()))
-        try await writePreview(frames: frames, width: width, height: height, output: output) { painter.draw(loopTime: painter.period - lead + Double($0) / Double(fps), ctx: $1) }
+        let frames = max(2, Int(((lead + after) * Double(painter.fps)).rounded()))
+        try await writePreview(frames: frames, fps: painter.fps, width: width, height: height, output: output) { painter.draw(loopTime: painter.period - lead + Double($0) / Double(fps), ctx: $1) }
     }
 
-    private static func writePreview(frames: Int, width: Int, height: Int, output: URL, draw: (Int, CGContext) -> Void) async throws {
-        let enc = try PieceEncoder(W: width, H: height, bitrate: width >= 1920 ? 10_000_000 : 2_500_000)
+    private static func writePreview(frames: Int, fps: Int, width: Int, height: Int, output: URL, draw: (Int, CGContext) -> Void) async throws {
+        let enc = try PieceEncoder(W: width, H: height, bitrate: width >= 1920 ? 10_000_000 : 2_500_000, fps: fps)
         for f in 0..<frames {
             try Task.checkCancellation()
             guard let pb = pixelBuffer(width, height) else { continue }
@@ -1425,6 +1479,7 @@ public enum LoopVideo {
         let start = max(0, min(from, plan.total - 1)), end = min(plan.total, start + seconds)
         let scenes = SceneTimeline(p, plan: plan, dir: dir, W: W, H: H, title: p.cards == .none ? nil : p.shownTitle)
         let cards = cardTimes(p, plan: plan), showTitle = p.cards != .none
+        let fps = scenes.fps
         try? FileManager.default.removeItem(at: output)
         let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
         let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: W, AVVideoHeightKey: H,
@@ -1512,6 +1567,7 @@ public enum LoopVideo {
             throw MVError("This video needs about \(ByteCountFormatter.string(fromByteCount: need, countStyle: .file)) of free disk space, but only \(ByteCountFormatter.string(fromByteCount: free, countStyle: .file)) is free. Free some space or choose a shorter length.")
         }
         let scenes = SceneTimeline(p, plan: plan, dir: dir, W: W, H: H, title: p.cards == .none ? nil : p.shownTitle)
+        let fps = scenes.fps                                                              // 24 for 24 fps clips
         let K = fps * 2                                                                   // a keyframe every two seconds of the loop
         let totalFrames = Int(ceil(plan.total * Double(fps)))
         let cards = cardTimes(p, plan: plan)
@@ -1531,7 +1587,7 @@ public enum LoopVideo {
         for r in ranges { if let l = merged.last, r.0 <= l.1 { merged[merged.count - 1].1 = max(l.1, r.1) } else { merged.append(r) } }
 
         let bitrate = targetBitrate(height: H, hevc: hevc)
-        let enc = try PieceEncoder(W: W, H: H, bitrate: bitrate, hevc: hevc)
+        let enc = try PieceEncoder(W: W, H: H, bitrate: bitrate, hevc: hevc, fps: fps)
         func drawFrame(_ f: Int, _ ctx: CGContext) {
             let s = Double(f) / Double(fps)
             let active = cards.compactMap { c in s >= c.start && s < c.start + cardSeconds ? (text: c.text, t: s - c.start) : nil }

@@ -653,6 +653,13 @@ public enum Pipeline {
         let usedFull = Set(allSecs.flatMap(\.candidates).flatMap { [$0.fullFile, $0.videoFile].compactMap { $0 } }).union(history)
         let usedThumb = Set(allSecs.flatMap(\.candidates).compactMap(\.thumbFile)).union(history)
         let fm = FileManager.default
+        // a smooth loop goes with its clip: removed once the clip is no longer used anywhere
+        let clipsDir = work.appendingPathComponent("clips")
+        for f in (try? fm.contentsOfDirectory(at: clipsDir, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("flow-section_") {
+            let stem = String(f.deletingPathExtension().lastPathComponent.dropFirst(5))
+            let used = usedClips.union(usedFull).contains { name in let b = ((name as NSString).lastPathComponent as NSString).deletingPathExtension; return !b.isEmpty && (stem == b || stem.hasPrefix(b + "_")) }
+            if !used, Date().timeIntervalSince((try? fm.attributesOfItem(atPath: f.path))?[.modificationDate] as? Date ?? .distantPast) > minAge { try? fm.removeItem(at: f) }
+        }
         for (sub, used) in [("full", usedFull), ("thumbs", usedThumb), ("clips", usedClips), ("frames", usedClips)] {
             let dir = work.appendingPathComponent(sub)
             guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }

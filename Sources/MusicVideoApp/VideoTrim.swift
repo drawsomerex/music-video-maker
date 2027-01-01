@@ -79,6 +79,7 @@ struct VideoTrimView: View {
                 Toggle(isOn: Binding(get: { repeats }, set: { model.setClipRepeat(section: section, on: $0) })) { Text("Repeat the clip until this part of the song ends (with a smooth crossfade)") }
                     .toggleStyle(.switch)
                     .help("Off (the default): the clip plays once, then the last picture holds while the camera moves from one feature to another. On: the clip starts again each time it ends, blending into its own beginning.")
+                if repeats && clipID == nil { SectionFlowLine(section: section) }
             }
             Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -294,5 +295,25 @@ struct VideoTrimView: View {
             if let r = try? await g.image(at: CMTime(seconds: t, preferredTimescale: 600)) { imgs.append(NSImage(cgImage: r.image, size: .zero)) }
         }
         strip = imgs
+    }
+}
+
+/// A music video's line for the flow smoothing of a repeating clip. Shown, it brings the choice up to date with the picture's words.
+struct SectionFlowLine: View {
+    @EnvironmentObject var model: AppModel
+    let section: Int
+    private var sec: PhotoSection? {
+        guard let p = model.plan else { return nil }
+        return section < 0 ? p.intro : (p.sections.indices.contains(section) ? p.sections[section] : nil)
+    }
+    private var words: String { sec.map { ClipOptions.words(prompt: $0.prompt, motion: $0.clipOptions.motion) } ?? "" }
+    var body: some View {
+        if let s = sec {
+            VStack(alignment: .leading, spacing: 3) {
+                FlowLine(on: s.smoothFlow == true, word: LoopVideo.wantedWord(words), off: s.flowOff == true, refused: s.flowRefused == true, busy: model.smoothing || model.busy) { model.setSectionFlow(section: section, off: !$0) }
+                if model.smoothing { ProgressView("Smoothing the flow on this Mac…").controlSize(.small) }
+            }
+            .task(id: "\(words)|\(s.flowOff == true)|\(model.smoothing)") { model.autoSectionFlow(section: section) }
+        }
     }
 }

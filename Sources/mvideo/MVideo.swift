@@ -374,7 +374,7 @@ struct MVideo: AsyncParsableCommand {
             }
             if let d = describe {
                 guard let r = await LoopVideo.describeMotion(file: URL(fileURLWithPath: (d as NSString).expandingTildeInPath)) else { throw MVError("No description came back.") }
-                print("What moves: \(r.text)\nCost: \(r.cost)\n\nClip instruction:\n\(LoopVideo.clipPrompt(scene: "", motion: r.text))"); return
+                print("What moves: \(r.text)\nCost: \(r.cost)\n\nClip instruction:\n\(LoopVideo.clipPrompt(scene: "", motion: r.text, flow: r.text))"); return
             }
             let dir = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath)
             let fm = FileManager.default
