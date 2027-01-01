@@ -80,7 +80,7 @@ struct NewMusicSongStage: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Art style").font(Classical.body(12, weight: .semibold)).foregroundStyle(Classical.neutral800)
                 Button { showStyles = true } label: {
-                    HStack { Text(model.selectedStyleName).lineLimit(1); Spacer(); Image(systemName: "chevron.down").font(.system(size: 10)) }
+                    HStack { if let s = StyleLibrary.shared.preset(id: model.selectedStylePreset) { StyleThumb(style: s).frame(width: 72) }; Text(model.selectedStyleName).lineLimit(1); Spacer(); Image(systemName: "chevron.down").font(.system(size: 10)) }
                         .font(Classical.body(13)).foregroundStyle(Classical.text).padding(.horizontal, 9).padding(.vertical, 7).background(Classical.paper)
                         .overlay(RoundedRectangle(cornerRadius: 4).stroke(Classical.divider, lineWidth: 1))
                 }.buttonStyle(.plain)

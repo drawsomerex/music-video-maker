@@ -38,10 +38,10 @@ struct NewLookPanel: View {
                         Text("Used for every picture drawn from now on. Pictures you already have stay as they are.").font(Classical.body(12)).foregroundStyle(Classical.neutral700)
                     }
                     section("Art style") {
-                        FlowLayout(spacing: 6) {
-                            ForEach(Array(library.all.prefix(8))) { p in chip(p.name, on: model.selectedStylePreset == p.id) { model.selectedStylePreset = p.id; model.applyStylePreset(p.id) } }
-                            CLink(title: "All \(library.all.count) styles…") { showStyles = true }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
+                            ForEach(Array(library.all.prefix(8))) { p in StyleCard(style: p, on: model.selectedStylePreset == p.id) { model.selectedStylePreset = p.id; model.applyStylePreset(p.id) } }
                         }
+                        CLink(title: "All \(library.all.count) styles, or make my own…") { showStyles = true }
                         if let s = selected, !s.prompt.isEmpty { Text(s.prompt).font(Classical.italic(12)).foregroundStyle(Classical.neutral700).fixedSize(horizontal: false, vertical: true) }
                     }
                     section("Setting") {

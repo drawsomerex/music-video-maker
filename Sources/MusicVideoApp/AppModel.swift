@@ -21,7 +21,7 @@ final class AppModel: ObservableObject {
     @Published var settingTheme = ""        // “Brightly lit colonial Philadelphia”: every picture prompt follows it
     @Published var lyrics = ""
     @Published var quality = 1080
-    @Published var selectedStylePreset = StylePreset.autoID      // the id of the chosen picture style
+    @Published var selectedStylePreset = StyleLibrary.shared.startingID      // the id of the chosen picture style
 
     @Published var phase = ""
     @Published var progress = 0.0

@@ -5,6 +5,9 @@ All notable changes to Music Video Maker. Newest first. **Add every user-visible
 
 ## [Unreleased]
 ### What you can do now
+- **See each picture style before you choose it.** In the styles window, press "Draw sample pictures". It costs about 86 cents once, and only happens if you choose it.
+- **Make your own style** in your own words and see a sample picture of it (about 2 cents).
+- **Two new styles: "Rich Photo (HDR)" and "Norman Rockwell".** New videos now start with Rich Photo (HDR). Videos you already made keep their look.
 - **Just type. The app switches things on from your words.** No more tick boxes for falling snow, glitter or rays of sun. A short line tells you what was switched on and why, with "Turn off". It affects only clips you make from then on, and nothing is ordered for you.
 - **Smooth water, fire, smoke, rain and mist, by itself and free.** When your words mention them, the app makes a loop where the movement keeps going instead of slowing, stopping or jumping where it starts over. This works on clips you already have too, and the original clip is kept. "Turn off" puts it back.
 - **"Ready", or a warning in plain words.** Before you make a clip, one line says if something you typed will not work, and why. The app then works around it. Your words are never changed. For example, something that travels away cannot loop, so the clip is made as "Plays once", with a button to keep it looping.

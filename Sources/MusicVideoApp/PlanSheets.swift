@@ -56,13 +56,22 @@ struct StyleSheet: View {
     @State private var draftPrompt = ""
     @State private var loadedID = ""
     @State private var confirmDelete = false
+    @State private var making = false
+    @State private var previewError: String?
+    @State private var confirmSamples = false
+    @ObservedObject private var maker = StylePreviewMaker.shared
 
+    var loop: LoopProject? { model.stage == .loop ? model.loopProject : nil }
     var selected: StylePreset? { library.preset(id: model.selectedStylePreset) }
     var isAuto: Bool { model.selectedStylePreset == StylePreset.autoID }
     var changed: Bool { guard let p = selected, !isAuto else { return false }; return draftName != p.name || draftPrompt != p.prompt }
 
-    var body: some View { ScrollView { content.padding(22) }.frame(width: 640).frame(maxHeight: 680).onAppear { reload() }.onChange(of: model.selectedStylePreset) { _, _ in reload() }.confirmationDialog("Delete “\(selected?.name ?? "")”?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if let p = selected { library.delete(id: p.id); model.selectedStylePreset = StylePreset.autoID } }
+    var body: some View { ScrollView { content.padding(22) }.frame(width: 760).frame(minHeight: 640, maxHeight: 820).onAppear {
+            // a looping video keeps its look as words: show the matching card as chosen
+            if let words = loop?.style { model.selectedStylePreset = library.all.first { $0.prompt == words }?.id ?? model.selectedStylePreset }
+            reload()
+        }.onChange(of: model.selectedStylePreset) { _, _ in reload() }.confirmationDialog("Delete “\(selected?.name ?? "")”?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let p = selected { library.delete(id: p.id); model.selectedStylePreset = library.startingID } }
             Button("Keep it", role: .cancel) {}
         } }
 
@@ -73,40 +82,45 @@ struct StyleSheet: View {
                            : "Press a style to use it. Below it you can change the style's words or make your own style; changes are kept for next time.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 162), spacing: 8)], spacing: 8) {
                     ForEach(library.all) { p in
-                        let on = model.selectedStylePreset == p.id
-                        Button { choose(p) } label: {
-                            HStack(spacing: 5) {
-                                if on { Image(systemName: "checkmark.circle.fill") }
-                                Text(p.name).lineLimit(1)
-                                if !p.builtIn { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.orange).help("A style you made") }
-                                else if library.isModified(p) { Image(systemName: "pencil").font(.caption2).foregroundStyle(.secondary).help("You changed this style") }
-                            }.frame(maxWidth: .infinity).padding(.vertical, 3)
-                        }
-                        .buttonStyle(.bordered).tint(on ? .accentColor : nil)
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.accentColor : .clear, lineWidth: 2))
-                        .help(p.prompt.isEmpty ? "Lets the app choose a style that fits your song." : p.prompt)
+                        StyleCard(style: p, on: model.selectedStylePreset == p.id,
+                                  mark: !p.builtIn ? "star.fill" : (library.isModified(p) ? "pencil" : nil)) { choose(p) }
                     }
                 }.padding(2)
-            }.frame(height: 220)
+            }.frame(height: 340)
+            samplesRow
+            Button { newStyle() } label: { Label("Make my own style", systemImage: "plus").frame(maxWidth: .infinity) }
+                .controlSize(.large).help("Describe a look in your own words, then see a sample picture of it.")
             Divider()
             if isAuto {
                 Text("“AI Auto” has no words of its own. The app writes a style that fits your song.").font(.callout).foregroundStyle(.secondary)
-            } else if selected != nil {
-                Text("Edit this style").font(.subheadline.weight(.medium))
+            } else if let p = selected {
+                HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    StyleThumb(style: p).frame(width: 260)
+                    Button { makePreview(p) } label: { Label("\(StylePreviews.url(id: p.id) != nil ? "Draw it again" : "Show me a sample picture") · \(OpenRouter.formatUSD(StylePreviews.estimate))", systemImage: "photo") }
+                        .disabled(making || maker.running || !model.hasOpenRouterKey || draftPrompt.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .help("Saves your words, then draws one sample picture in this style. This costs a little.")
+                    if making { HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Drawing it… about a minute.").font(.caption) } }
+                    else if let e = previewError { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                    else if !model.hasOpenRouterKey { Text("Add your OpenRouter key to make sample pictures.").font(.caption).foregroundStyle(.secondary) }
+                    else if StylePreviews.isOutOfDate(id: p.id, style: draftPrompt) { Text("The words changed since this picture was made.").font(.caption).foregroundStyle(.secondary) }
+                }.frame(width: 260)
+                VStack(alignment: .leading, spacing: 8) {
+                Text(p.builtIn ? "Edit this style" : "My own style: describe the look").font(.subheadline.weight(.medium))
                 TextField("Name", text: $draftName).textFieldStyle(.roundedBorder).controlSize(.large)
                     .help("The name shown on the style's button.")
                 TextEditor(text: $draftPrompt).font(.body).scrollContentBackground(.hidden).padding(8)
                     .frame(height: 90).background(RoundedRectangle(cornerRadius: 10).fill(.background.opacity(0.7)))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
-                    .help("The look in words. It is added to every picture idea, so describe the medium, colours, light and mood.")
+                    .help("The look in words. It is added to every picture idea, so describe the medium, the colours and the mood. For example: soft watercolour with thick ink outlines.")
+                }
+                }
             }
             HStack(spacing: 8) {
-                Button { newStyle() } label: { Label("New style", systemImage: "plus") }
-                    .help("Makes a new style of your own. Give it a name and describe the look in words.")
                 if !isAuto, let p = selected {
-                    Button { library.update(id: p.id, name: draftName, prompt: draftPrompt); reload(); if inProject { model.applyStylePreset(p.id) } } label: { Label("Save changes", systemImage: "checkmark") }
+                    Button { library.update(id: p.id, name: draftName, prompt: draftPrompt); reload(); if inProject || loop != nil { use(p.id) } } label: { Label("Save changes", systemImage: "checkmark") }
                         .buttonStyle(.borderedProminent).disabled(!changed || draftPrompt.trimmingCharacters(in: .whitespaces).isEmpty)
                         .help("Keeps your changes to this style permanently.")
                     if library.isModified(p) {
@@ -119,7 +133,7 @@ struct StyleSheet: View {
                 Spacer()
                 if library.hasDeletedBuiltIns { Button("Restore deleted styles") { library.restoreBuiltIns() }.help("Brings back the ready-made styles you deleted.") }
             }
-            if inProject {
+            if inProject && loop == nil {
                 Divider()
                 Text("Words used for this song").font(.subheadline.weight(.medium))
                 TextEditor(text: Binding(get: { model.plan?.style ?? "" }, set: { model.setStyle($0) }))
@@ -133,10 +147,51 @@ struct StyleSheet: View {
         }
     }
 
-    func choose(_ p: StylePreset) { if inProject { model.applyStylePreset(p.id) } else { model.selectedStylePreset = p.id } }
+    /// Offers to draw the sample pictures that are missing; nothing is drawn unless you say so.
+    @ViewBuilder var samplesRow: some View {
+        let missing = StylePreviews.missing(library.presets)
+        let cost = OpenRouter.formatUSD(Double(missing.count) * StylePreviews.estimate)
+        if maker.running {
+            HStack(spacing: 10) {
+                ProgressView(value: Double(maker.done), total: Double(max(1, maker.total)))
+                Text(maker.stopping ? "Finishing the ones already started…" : "Sample pictures: \(maker.done) of \(maker.total)").font(.callout).fixedSize()
+                Button("Stop") { maker.stop() }.disabled(maker.stopping)
+            }
+        } else if !missing.isEmpty {
+            HStack(spacing: 10) {
+                Button { confirmSamples = true } label: { Label("Draw sample pictures (\(missing.count)) · about \(cost)", systemImage: "photo.on.rectangle") }
+                    .disabled(!model.hasOpenRouterKey || making)
+                    .help("Draws a small sample of each style so you can see what it looks like. Only if you want to; it costs a little.")
+                if !model.hasOpenRouterKey { Text("Needs your OpenRouter key.").font(.caption).foregroundStyle(.secondary) }
+            }
+            .confirmationDialog("Draw \(missing.count) sample pictures?", isPresented: $confirmSamples, titleVisibility: .visible) {
+                Button("Draw them (about \(cost))") { maker.drawAll(missing, apiKey: model.config.openRouterKey) }
+                Button("Not now", role: .cancel) {}
+            } message: { Text("You pay about \(cost) from your OpenRouter credit, once. It takes a few minutes, and you can keep working.") }
+        }
+        if let e = maker.error { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+    }
+
+    func choose(_ p: StylePreset) { previewError = nil; use(p.id) }
+    func use(_ id: String) {
+        if loop != nil {
+            model.selectedStylePreset = id
+            if let p = library.preset(id: id) { model.editLoop { $0.style = p.prompt } }
+        } else if inProject { model.applyStylePreset(id) } else { model.selectedStylePreset = id }
+    }
+    func makePreview(_ p: StylePreset) {
+        library.update(id: p.id, name: draftName, prompt: draftPrompt); reload()
+        if inProject || loop != nil { use(p.id) }
+        let words = draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines), id = p.id, key = model.config.openRouterKey
+        making = true; previewError = nil
+        Task {
+            do { try await StylePreviews.make(id: id, style: words, apiKey: key) } catch { previewError = error.localizedDescription }
+            making = false; maker.version += 1
+        }
+    }
     func reload() { if let p = selected, !isAuto { draftName = p.name; draftPrompt = p.prompt; loadedID = p.id } else { draftName = ""; draftPrompt = "" } }
     func newStyle() {
-        let p = library.add(name: "My new style", prompt: "Describe the look here: the medium, the colours, the light and the mood.")
+        let p = library.add(name: "My style", prompt: "")
         choose(p); reload()
     }
 }

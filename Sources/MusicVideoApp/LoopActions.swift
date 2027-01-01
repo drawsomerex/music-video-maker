@@ -28,6 +28,7 @@ extension AppModel {
                 let amb = (ambient?.isActive == true) ? ambient : nil
                 let (p, dir) = try await LoopVideo.create(songs: songs, title: title, ambient: amb, config: config)
                 editUndo = []; editRedo = []; loopProject = p; loopDir = dir; stage = .loop; remember(dir)
+                if let look = StyleLibrary.shared.preset(id: selectedStylePreset), !look.prompt.isEmpty { editLoop { $0.style = look.prompt } }
                 loopListen()
                 if automatic { loopAutoAsk() }
             } catch { errorMessage = "Couldn't start the looping video: \(error.localizedDescription)" }

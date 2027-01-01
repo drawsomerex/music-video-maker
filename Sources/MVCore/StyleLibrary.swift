@@ -8,7 +8,14 @@ public final class StyleLibrary: ObservableObject, @unchecked Sendable {
     /// "AI Auto" is not a real style: it means "let the AI choose a style that fits the song".
     public static let auto = StylePreset(id: StylePreset.autoID, name: "AI Auto (match the song)", prompt: "", builtIn: true)
 
+    /// The look every new video starts with (chosen until you press another one).
+    public static let defaultID = "richphotohdr"
+    /// Built-ins that go at the top of the list, also for people who already have a saved list.
+    static let featured = [defaultID, "normanrockwell"]
+
     static let builtIns: [(String, String)] = [
+        ("Rich Photo (HDR)", "High-dynamic-range photograph, true-to-life detail, rich but natural colour, deep tonal range that keeps detail in the brightest and darkest areas, crisp focus and gentle depth."),
+        ("Norman Rockwell", "Classic American magazine-cover oil painting in the manner of Norman Rockwell, lifelike painted realism, warm nostalgic palette, expressive faces and homely storytelling detail."),
         ("Oil Painting", "Museum-quality impasto oil painting on linen canvas, rich visible brushstrokes, warm chiaroscuro lighting, deep painterly textures and atmospheric depth."),
         ("Acrylic Painting", "Vibrant modern acrylic painting on canvas, bold expressive brushwork, saturated pigments, crisp layered edges and dynamic contrast."),
         ("Vector Image", "Clean flat vector illustration, bold geometric shapes, crisp bezier lines, mid-century modern screenprint color palette and stylized atmospheric shading."),
@@ -69,6 +76,8 @@ public final class StyleLibrary: ObservableObject, @unchecked Sendable {
 
     public var all: [StylePreset] { [StyleLibrary.auto] + presets }
     public func preset(id: String) -> StylePreset? { all.first { $0.id == id } }
+    /// The default look, or AI Auto if you deleted it.
+    public var startingID: String { presets.contains { $0.id == StyleLibrary.defaultID } ? StyleLibrary.defaultID : StylePreset.autoID }
     /// The original text of a built-in style (to compare with your edited copy or to reset it).
     public func original(id: String) -> StylePreset? { StyleLibrary.shippedList().first { $0.id == id } }
     public func isModified(_ p: StylePreset) -> Bool { p.builtIn && original(id: p.id).map { $0.name != p.name || $0.prompt != p.prompt } == true }
@@ -90,7 +99,9 @@ public final class StyleLibrary: ObservableObject, @unchecked Sendable {
                 }
             }
             let have = Set(saved.map(\.id))
-            for b in list where !have.contains(b.id) && !deleted.contains(b.id) { saved.append(b) }
+            for b in list where !have.contains(b.id) && !deleted.contains(b.id) {
+                if let at = StyleLibrary.featured.firstIndex(of: b.id) { saved.insert(b, at: min(at, saved.count)) } else { saved.append(b) }
+            }
             list = saved
         }
         presets = list.filter { !deleted.contains($0.id) || !$0.builtIn }
